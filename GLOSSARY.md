@@ -2,7 +2,7 @@
 
 **Source Image**: The meme file the user brings in (.jpg, .png, .webp, .gif, .jfif, and so on) before anything is done to it.
 
-**Sticker**: A finished image ready to upload to Telegram's @stickers bot as one static sticker. Its longest side is exactly 512px, the other side is 512px or less, it is PNG or WebP, and it is at most 512 KB.
+**Sticker**: A finished image ready to upload to Telegram's @stickers bot as one static sticker. Its longest side is exactly 512px, the other side is 512px or less, it is PNG or WebP, and it is at most 512 KB (524,288 bytes; tested with the live bot).
 
 **Pack Icon**: The small image that represents a whole sticker pack in Telegram's sticker panel. It is exactly 100×100px, PNG or WebP, and at most 128 KB. _Avoid_: thumbnail (Telegram's API uses that word for other things too).
 
