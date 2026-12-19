@@ -1,0 +1,31 @@
+# Glossary
+
+**Source Image**: The meme file the user brings in (.jpg, .png, .webp, .gif, .jfif, and so on) before anything is done to it.
+
+**Sticker**: A finished image ready to upload to Telegram's @stickers bot as one static sticker. Its longest side is exactly 512px, the other side is 512px or less, it is PNG or WebP, and it is at most 512 KB.
+
+**Pack Icon**: The small image that represents a whole sticker pack in Telegram's sticker panel. It is exactly 100×100px, PNG or WebP, and at most 128 KB. _Avoid_: thumbnail (Telegram's API uses that word for other things too).
+
+**Trim**: Cutting away the fully transparent rows and columns around the edges of an image, so the content touches the border. Trim never removes coloured pixels. _Avoid_: crop to content, auto-crop.
+
+**Crop**: Cutting away the parts of the content that hang outside the Canvas. On trial: there is no separate crop tool; Canvas plus Placement does the cropping. If that feels wrong, a dedicated crop tool comes back.
+
+**Canvas**: The output frame a Sticker or Pack Icon is drawn into. For a Sticker the user picks which side is 512px and how long the other side is (512px or less), and can change both at any time while editing; a 512×512 square preset is one click. For a Pack Icon it is always 100×100px.
+
+**Scale**: How large the content is drawn on the Canvas, as a percentage of the Source Image's own pixel size. 100% means one source pixel per Canvas pixel, whatever the Canvas size.
+
+**Placement**: Where the content sits on the Canvas (its Scale plus its position). Position is always in whole pixels.
+
+**Snap**: Pulling the content into alignment with the Canvas while dragging. Edge Snap lines content edges up with Canvas edges; Centre Snap lines content centrelines up with Canvas centrelines. Using both together lines the content up with the Canvas edge midpoints.
+
+**Enhance**: Enlarging the content with AI so it keeps detail instead of going blurry. After Enhance, the enlarged image counts as 100% Scale.
+
+**Suggestion**: The result the app proposes automatically for a Source Image, shown before anything is saved.
+
+**Confirm**: Accepting the Suggestion as it is.
+
+**Adjust**: Starting from the Suggestion and changing it by hand.
+
+**Manual**: Throwing the Suggestion away and starting again by hand from the untouched Source Image.
+
+**V2 Parking Lot**: The list in the spec of ideas deliberately left out of the first version.
