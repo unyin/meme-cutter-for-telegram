@@ -4,7 +4,7 @@ Every third-party library, model and platform framework the app uses, with its l
 
 **Why this exists**: GPL and AGPL libraries are allowed, but they force the whole app onto the same license. The **Permissive replacement** column lists what would need replacing to move the app back to MIT.
 
-**Current repo license**: MIT. It switches to GPL-3.0 if any library below is GPL, or to AGPL-3.0 if any is AGPL. The **Copyleft?** column shows which ones trigger that.
+**Current repo license**: MIT (see `LICENSE`). It switches to GPL-3.0 if any library below is GPL, or to AGPL-3.0 if any is AGPL. The **Copyleft?** column shows which ones trigger that.
 
 | Library / model | Version | License | Copyleft? | Used for | Where in the code | Permissive replacement |
 |---|---|---|---|---|---|---|
