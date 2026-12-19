@@ -9,17 +9,16 @@ Last session: 2026-12-19. Stopped by the user at a clean point. Nothing is half-
 - **Board**: `trekker serve` from the repo root, then http://127.0.0.1:3000/ (it was stopped at the end of the session).
 - **Repo**: https://github.com/unyin/meme-cutter-for-telegram (public, MIT, Actions workflow permissions set to read/write). Everything is committed and pushed.
 
-## Resolved (7 of 12)
+## Resolved (8 of 12)
 
-TKT-1 product shape, TKT-2 Konva chosen, TKT-3 Rust image libraries, TKT-4 Swift sidecar helper, TKT-5 $0 publishing, TKT-7 live bot test. Each resolved ticket's answer is its "Answer:" comment; later user decisions are extra comments (notably TKT-1's update: no forced transparency channel, Stickers capped at 512,000 bytes).
+TKT-1 product shape, TKT-2 Konva chosen, TKT-3 Rust image libraries, TKT-4 Swift sidecar helper, TKT-5 $0 publishing, TKT-6 meme test set, TKT-7 live bot test. Each resolved ticket's answer is its "Answer:" comment; later user decisions are extra comments (notably TKT-1's update: no forced transparency channel, Stickers capped at 512,000 bytes).
 
 ## Open, in suggested order
 
-1. **TKT-6 Assemble the meme test set** (needs the user to pick 10–15 memes into `.scratch/sticker-editor/test-set/`). It unblocks TKT-8.
-2. **TKT-9 Editor screen layout** (prototype, HITL).
-3. **TKT-10 Import edge cases** and **TKT-11 Processing architecture** (grilling, HITL). TKT-11 also picks React vs Svelte and libwebp vs image-webp.
-4. **TKT-8 Test Apple Vision and Super Resolution** (AFK once TKT-6 is done).
-5. **TKT-12 Write the spec** (last).
+1. **TKT-9 Editor screen layout** (prototype, HITL).
+2. **TKT-10 Import edge cases** and **TKT-11 Processing architecture** (grilling, HITL). TKT-11 also picks React vs Svelte and libwebp vs image-webp.
+3. **TKT-8 Test Apple Vision and Super Resolution** (AFK; the test set in `test-set/` is ready).
+4. **TKT-12 Write the spec** (last).
 
 Rule from wayfinder: resolve one ticket per session (research tickets excepted).
 

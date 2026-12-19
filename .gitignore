@@ -4,3 +4,8 @@ target/
 dist/
 .trekker/*.db-wal
 .trekker/*.db-shm
+
+# Meme test set: third-party images stay local; README and make_test_set.py are tracked
+.scratch/sticker-editor/test-set/*
+!.scratch/sticker-editor/test-set/README.md
+!.scratch/sticker-editor/test-set/make_test_set.py
