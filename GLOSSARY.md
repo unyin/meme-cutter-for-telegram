@@ -8,7 +8,7 @@
 
 **Trim**: Cutting away the fully transparent rows and columns around the edges of an image, so the content touches the border. Trim never removes coloured pixels. _Avoid_: crop to content, auto-crop.
 
-**Crop**: Cutting away the parts of the content that hang outside the Canvas. On trial: there is no separate crop tool; Canvas plus Placement does the cropping. If that feels wrong, a dedicated crop tool comes back.
+**Crop**: Cutting the content down to a box the user draws with the Crop tool, then applies on purpose. It is stored in Source Image pixels and overrides Trim. Content hanging outside the Canvas is not called Crop.
 
 **Canvas**: The output frame a Sticker or Pack Icon is drawn into. For a Sticker the user picks which side is 512px and how long the other side is (512px or less), and can change both at any time while editing; a 512×512 square preset is one click. For a Pack Icon it is always 100×100px.
 
@@ -16,7 +16,7 @@
 
 **Placement**: Where the content sits on the Canvas (its Scale plus its position). Position is always in whole pixels.
 
-**Snap**: Pulling the content into alignment with the Canvas while dragging. Edge Snap lines content edges up with Canvas edges; Centre Snap lines content centrelines up with Canvas centrelines. Using both together lines the content up with the Canvas edge midpoints.
+**Snap**: Pulling the content into alignment with the Canvas while dragging. Edge Snap lines content edges up with Canvas edges; Centre Snap lines content centrelines up with Canvas centrelines. Using both together does both on one edge at once: the midpoint of a content edge lands on the midpoint of the matching Canvas edge (for example, top edge on top edge and centred left to right).
 
 **Enhance**: Enlarging the content with AI so it keeps detail instead of going blurry. After Enhance, the enlarged image counts as 100% Scale.
 

@@ -1,6 +1,6 @@
 # Handoff: sticker editor planning (wayfinder)
 
-Last session: 2026-12-19. Stopped by the user at a clean point. Nothing is half-done.
+Last session: 2026-12-20. Stopped by the user at a clean point. Nothing is half-done.
 
 ## Where things are
 
@@ -9,16 +9,16 @@ Last session: 2026-12-19. Stopped by the user at a clean point. Nothing is half-
 - **Board**: `trekker serve` from the repo root, then http://127.0.0.1:3000/ (it was stopped at the end of the session).
 - **Repo**: https://github.com/unyin/meme-cutter-for-telegram (public, MIT, Actions workflow permissions set to read/write). Everything is committed and pushed.
 
-## Resolved (8 of 12)
+## Resolved (9 of 12)
 
-TKT-1 product shape, TKT-2 Konva chosen, TKT-3 Rust image libraries, TKT-4 Swift sidecar helper, TKT-5 $0 publishing, TKT-6 meme test set, TKT-7 live bot test. Each resolved ticket's answer is its "Answer:" comment; later user decisions are extra comments (notably TKT-1's update: no forced transparency channel, Stickers capped at 512,000 bytes).
+TKT-1 product shape, TKT-2 Konva chosen, TKT-3 Rust image libraries, TKT-4 Swift sidecar helper, TKT-5 $0 publishing, TKT-6 meme test set, TKT-7 live bot test, TKT-9 editor screen layout (prototype on branch `prototype/tkt-9-editor`). Each resolved ticket's answer is its "Answer:" comment; later user decisions are extra comments (notably TKT-1's update: no forced transparency channel, Stickers capped at 512,000 bytes).
 
 ## Open, in suggested order
 
-1. **TKT-9 Editor screen layout** (prototype, HITL).
-2. **TKT-10 Import edge cases** and **TKT-11 Processing architecture** (grilling, HITL). TKT-11 also picks React vs Svelte and libwebp vs image-webp.
+1. **TKT-10 Import edge cases** (grilling, HITL).
+2. **TKT-11 Processing architecture** (grilling, HITL). React is already chosen (user decision); still open: libwebp vs image-webp, and how Canvas state becomes exported pixels.
 3. **TKT-8 Test Apple Vision and Super Resolution** (AFK; the test set in `test-set/` is ready).
-4. **TKT-12 Write the spec** (last).
+4. **TKT-12 Write the spec** (last). It must include the zoom/pan requirement logged on TKT-9.
 
 Rule from wayfinder: resolve one ticket per session (research tickets excepted).
 

@@ -9,6 +9,8 @@ Every third-party library, model and platform framework the app uses, with its l
 | Library / model | Version | License | Copyleft? | Used for | Where in the code | Permissive replacement |
 |---|---|---|---|---|---|---|
 | Konva (`konva`) | 10.14.0 | MIT | No | Canvas editor: rendering, dragging, clipping, edge handles, preview export | not built yet | n/a (already permissive) |
+| React (`react`, `react-dom`) | 19.3.1 | MIT | No | UI framework for the webview | not built yet | n/a (already permissive) |
+| react-konva (`react-konva`) | 19.3.2 | MIT | No | React bindings for Konva | not built yet | n/a (already permissive) |
 
 ## Platform frameworks
 
