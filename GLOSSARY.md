@@ -12,6 +12,8 @@
 
 **Canvas**: The output frame a Sticker or Pack Icon is drawn into. For a Sticker the user picks which side is 512px and how long the other side is (512px or less), and can change both at any time while editing; a 512×512 square preset is one click. For a Pack Icon it is always 100×100px.
 
+**Orientation**: Which way round the Source Image is: one of four 90° turns, each optionally mirrored (eight states in all, the same set an EXIF orientation tag describes). The EXIF tag is applied on import; Rotate left/right and Flip horizontal/vertical change it afterwards. Orientation applies before everything else, so Crop turns with the image and Placement keeps its centre. _Avoid_: free rotation (any angle; that is in the V2 Parking Lot).
+
 **Scale**: How large the content is drawn on the Canvas, as a percentage of the Source Image's own pixel size. 100% means one source pixel per Canvas pixel, whatever the Canvas size.
 
 **Placement**: Where the content sits on the Canvas (its Scale plus its position). Position is always in whole pixels.

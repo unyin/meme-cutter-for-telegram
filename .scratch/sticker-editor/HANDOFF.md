@@ -1,6 +1,6 @@
 # Handoff: sticker editor planning (wayfinder)
 
-Last session: 2026-12-19 to 2026-12-20. Stopped by the user at a clean point. Nothing is half-done.
+Last session: 2026-12-20 (TKT-10 resolved). Stopped at a clean point. Nothing is half-done.
 
 ## Where things are
 
@@ -9,11 +9,16 @@ Last session: 2026-12-19 to 2026-12-20. Stopped by the user at a clean point. No
 - **Board**: `trekker serve` from the repo root, then http://127.0.0.1:3000/ (stopped at the end of the session).
 - **Repo**: https://github.com/unyin/meme-cutter-for-telegram (public, MIT). `main` holds decisions only. The TKT-9 prototype is on the throwaway branch `prototype/tkt-9-editor`, which is pushed and must never be merged.
 
-## Resolved (9 of 12)
+## Resolved (10 of 12)
 
-TKT-1 product shape, TKT-2 Konva, TKT-3 Rust image libraries, TKT-4 Swift sidecar helper, TKT-5 $0 publishing, TKT-6 meme test set, TKT-7 live bot test, TKT-9 editor screen layout. Each resolved ticket's answer is its "Answer:" comment. Later user decisions are extra comments, so read all comments, not only the answer.
+TKT-1 product shape, TKT-2 Konva, TKT-3 Rust image libraries, TKT-4 Swift sidecar helper, TKT-5 $0 publishing, TKT-6 meme test set, TKT-7 live bot test, TKT-9 editor screen layout, TKT-10 import edge cases. Each resolved ticket's answer is its "Answer:" comment. Later user decisions are extra comments, so read all comments, not only the answer.
 
-Decisions from the last session that change earlier tickets:
+Decisions from TKT-10 (2026-12-20) that change earlier tickets:
+- **Rotate/flip is in v1** (90° turns plus H/V flip; `GLOSSARY.md` Orientation). It applies before everything else, and the Crop box turns with the image. The Parking Lot gains free-angle rotation, HEIC/AVIF and pasting an image link (TKT-1 comment).
+- **New libraries**: zustand + zundo (undo/redo), tauri-plugin-dialog (`LIBRARIES.md`).
+- **TKT-11 inherits three facts to check** (its comment): a clipboard plugin that reads Finder file references, zundo `limit` with a debounced `handleSet`, and profile-less CMYK.
+
+Decisions from the session before that change earlier tickets:
 - **UI framework is React** (user decision, recorded on TKT-11). Svelte is dropped. React and react-konva are in `LIBRARIES.md`.
 - **The Crop trial is over** (TKT-1 update). A dedicated Crop tool is back. Canvas plus Placement no longer counts as cropping. `GLOSSARY.md` has the new Crop definition.
 - **The 512 side is set with a lock button per side, with no swapping** (TKT-1 update). Locking the other side makes it 512 and leaves the first side's value alone.
@@ -22,10 +27,9 @@ Decisions from the last session that change earlier tickets:
 
 ## Open, in suggested order
 
-1. **TKT-10 Import edge cases** (grilling, HITL). Use the files in `test-set/`.
-2. **TKT-11 Processing architecture** (grilling, HITL). Still open: libwebp vs image-webp, how Canvas state becomes the exported pixels, and how the Swift helper is called.
-3. **TKT-8 Test Apple Vision and Super Resolution** (AFK). The test set is ready.
-4. **TKT-12 Write the spec** (last). It must include everything in TKT-9's answer, plus the zoom/pan requirement: scroll or pinch to zoom, middle mouse or two-finger scroll to pan. A mouse wheel and a trackpad scroll both arrive as wheel events, so telling them apart needs a heuristic or a setting.
+1. **TKT-11 Processing architecture** (grilling, HITL). Still open: libwebp vs image-webp, how Canvas state becomes the exported pixels, how the Swift helper is called, plus the three facts carried over from TKT-10 (see its comments).
+2. **TKT-8 Test Apple Vision and Super Resolution** (AFK). The test set is ready.
+3. **TKT-12 Write the spec** (last). It must include everything in TKT-9's and TKT-10's answers, plus the zoom/pan requirement: scroll or pinch to zoom, middle mouse or two-finger scroll to pan. A mouse wheel and a trackpad scroll both arrive as wheel events, so telling them apart needs a heuristic or a setting.
 
 Rule from wayfinder: resolve one ticket per session (research tickets excepted).
 
