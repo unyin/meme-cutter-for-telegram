@@ -22,7 +22,9 @@
 
 **Recipe**: The full list of edits for the current image: Orientation, Crop, which tools are on, the Canvas and the Placement. The editor holds it and undo steps through it; the Rust core turns it into pixels, the same way for the preview and the saved file. _Avoid_: edit state, document.
 
-**Enhance**: Enlarging the content with AI so it keeps detail instead of going blurry. After Enhance, the enlarged image counts as 100% Scale.
+**Enhance**: Enlarging the content with AI (Apple's on-device upscaler, 4×) so it keeps detail instead of going blurry. It is only offered when the content is drawn larger than its own pixels (Scale over 100%). After Enhance, the enlarged image counts as 100% Scale.
+
+**Remove background**: Cutting the subject out with Apple's on-device subject lifting, so everything else becomes transparent. With **Keep text** on (the default), lines of caption text are kept too, each with its own background as a box. Each Remove background step records the Keep text value it ran with; changing the checkbox only affects the next run. _Avoid_: background erase, matting.
 
 **Suggestion**: The result the app proposes automatically for a Source Image, shown before anything is saved.
 
