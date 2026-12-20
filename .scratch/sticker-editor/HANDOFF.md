@@ -1,6 +1,6 @@
 # Handoff: sticker editor planning (wayfinder)
 
-Last session: 2026-12-20 (TKT-11 resolved and committed, not pushed yet). Stopped at a clean point. Nothing is half-done.
+Last session: 2026-12-20 (TKT-11 resolved, committed and pushed as `421202e`). Stopped at a clean point. Nothing is half-done.
 
 ## Start the next session here
 
