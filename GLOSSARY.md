@@ -20,6 +20,8 @@
 
 **Snap**: Pulling the content into alignment with the Canvas while dragging. Edge Snap lines content edges up with Canvas edges; Centre Snap lines content centrelines up with Canvas centrelines. Using both together does both on one edge at once: the midpoint of a content edge lands on the midpoint of the matching Canvas edge (for example, top edge on top edge and centred left to right).
 
+**Recipe**: The full list of edits for the current image: Orientation, Crop, which tools are on, the Canvas and the Placement. The editor holds it and undo steps through it; the Rust core turns it into pixels, the same way for the preview and the saved file. _Avoid_: edit state, document.
+
 **Enhance**: Enlarging the content with AI so it keeps detail instead of going blurry. After Enhance, the enlarged image counts as 100% Scale.
 
 **Suggestion**: The result the app proposes automatically for a Source Image, shown before anything is saved.
