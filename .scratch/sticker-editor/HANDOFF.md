@@ -1,12 +1,18 @@
 # Handoff: sticker editor planning (wayfinder)
 
-Last session: 2026-12-20 (TKT-10 resolved). Stopped at a clean point. Nothing is half-done.
+Last session: 2026-12-20 (TKT-10 resolved, committed and pushed as `d1a587a`). Stopped at a clean point. Nothing is half-done.
+
+## Start the next session here
+
+1. `trekker serve` from the repo root (board at http://127.0.0.1:3000/). If port 3000 is busy, the last session's server is still running; use it.
+2. Read every comment on TKT-11: `trekker comment list TKT-11`. The newest one lists the three facts carried over from TKT-10.
+3. `trekker task update TKT-11 --status in_progress`, then grill it (load the "grilling" skill). Look up the three facts in parallel; they're facts, not questions for the user.
 
 ## Where things are
 
 - **Goal**: a signed-off `.scratch/sticker-editor/spec.md` for a Tauri 2 desktop app that turns one meme at a time into a Telegram Sticker or Pack Icon. Wayfinder is in planning mode: decide, don't build.
 - **Map**: Trekker epic `MAP-1` (`trekker epic show MAP-1`). Tickets are its tasks `TKT-1` to `TKT-12`. How Trekker maps to wayfinder: `docs/agents/issue-tracker.md`.
-- **Board**: `trekker serve` from the repo root, then http://127.0.0.1:3000/ (stopped at the end of the session).
+- **Board**: `trekker serve` from the repo root, then http://127.0.0.1:3000/ (left running at the end of the last session; it stops when that terminal closes).
 - **Repo**: https://github.com/unyin/meme-cutter-for-telegram (public, MIT). `main` holds decisions only. The TKT-9 prototype is on the throwaway branch `prototype/tkt-9-editor`, which is pushed and must never be merged.
 
 ## Resolved (10 of 12)
@@ -32,6 +38,18 @@ Decisions from the session before that change earlier tickets:
 3. **TKT-12 Write the spec** (last). It must include everything in TKT-9's and TKT-10's answers, plus the zoom/pan requirement: scroll or pinch to zoom, middle mouse or two-finger scroll to pan. A mouse wheel and a trackpad scroll both arrive as wheel events, so telling them apart needs a heuristic or a setting.
 
 Rule from wayfinder: resolve one ticket per session (research tickets excepted).
+
+## How the last session ran (worked well, repeat it)
+
+- Grilling in numbered rounds, each question with a recommended answer, so "yes" accepts it. The user answers per question and sometimes asks "why?" or "how much extra effort?": answer with a concrete example and an hour estimate, then re-ask as A/B/C.
+- Save each round's answers as a `-a user` comment on the ticket straight away, so nothing is lost if the session ends mid-ticket.
+- Before closing, the user asked which parts are libraries and which are bespoke. Have that table ready (library, or bespoke with a line count) before asking "confirmed".
+- On "confirmed": write the `-a agent` "Answer:" comment, mark the ticket completed, add comments on any earlier tickets it changes, update `GLOSSARY.md`, `LIBRARIES.md`, the epic description's decision list and this file, then commit. Push only when the user says so.
+
+## Trekker gotchas
+
+- Task statuses are `todo`, `in_progress`, `completed`, `wont_fix`, `archived` (not `done`).
+- Comments: `trekker comment add TKT-n -a user|agent -c "..."`. Epic text: `trekker epic update MAP-1 -d "..."` (replaces the whole description, so dump it, edit it, then write it back).
 
 ## Standing rules to remember
 
