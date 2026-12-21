@@ -5,7 +5,7 @@ Last session: 2026-12-20 (TKT-8 resolved and committed, not pushed). Stopped at 
 ## Status: planning finished (2026-12-21)
 
 - **TKT-12 resolved; all 12 tickets done; epic MAP-1 marked completed.** `.scratch/sticker-editor/spec.md` is signed off and is the single document to build from.
-- Next phase is building, which is outside the wayfinder map. Start by reading `spec.md`; its section 17 lists the two hardware checks (Logitech MX zoom in Automatic mode; two chained Enhance passes, probe on the 40 px cartoon first).
+- **Building is tracked in epic MAP-2** (`trekker epic show MAP-2`): seven milestone tickets with subtasks and dependencies, tagged `build:milestone`. `trekker ready` shows what's next (TKT-13 Probe and TKT-17 Skeleton are unblocked). Each ticket lists the spec sections to read.
 - Not pushed yet unless the user said so.
 
 ## Where things are
