@@ -1,81 +1,65 @@
-# Handoff: sticker editor planning (wayfinder)
+# Handoff: Meme Cutter build
 
-Last session: 2026-12-20 (TKT-8 resolved and committed, not pushed). Stopped at a clean point. Nothing is half-done.
+Last session: 2026-12-21. Planning finished (TKT-12 spec signed off, MAP-1 completed) and the build epic MAP-2 was created. Everything is committed and pushed. Nothing is half-done.
 
-## Status: planning finished (2026-12-21)
+## Start the next session here
 
-- **TKT-12 resolved; all 12 tickets done; epic MAP-1 marked completed.** `.scratch/sticker-editor/spec.md` is signed off and is the single document to build from.
-- **Building is tracked in epic MAP-2** (`trekker epic show MAP-2`): seven milestone tickets with subtasks and dependencies, tagged `build:milestone`. `trekker ready` shows what's next (TKT-13 Probe and TKT-17 Skeleton are unblocked). Each ticket lists the spec sections to read.
-- Not pushed yet unless the user said so.
+1. `trekker serve` from the repo root (board at http://127.0.0.1:3000/). If port 3000 is busy, an earlier server is still running; use it.
+2. `trekker ready`: pick the ticket the user names, else the lowest id. Right now **TKT-13** (Probe: chained Enhance passes) and **TKT-17** (Skeleton) are unblocked. TKT-13 is the smaller one (about one session).
+3. `trekker task update TKT-n -s in_progress`, then read the ticket (`trekker task show`, `trekker subtask list`, `trekker comment list`) and the spec sections it names.
 
 ## Where things are
 
-- **Goal**: a signed-off `.scratch/sticker-editor/spec.md` for a Tauri 2 desktop app that turns one meme at a time into a Telegram Sticker or Pack Icon. Wayfinder is in planning mode: decide, don't build.
-- **Map**: Trekker epic `MAP-1` (`trekker epic show MAP-1`). Tickets are its tasks `TKT-1` to `TKT-12`. How Trekker maps to wayfinder: `docs/agents/issue-tracker.md`.
-- **Board**: `trekker serve` from the repo root, then http://127.0.0.1:3000/ (left running at the end of the last session; it stops when that terminal closes).
-- **Repo**: https://github.com/unyin/meme-cutter-for-telegram (public, MIT). `main` holds decisions only. The TKT-9 prototype is on the throwaway branch `prototype/tkt-9-editor`, which is pushed and must never be merged.
+- **What to build**: `.scratch/sticker-editor/spec.md`, signed off 2026-12-21. It is the only source of detail; tickets point into it by section number. If building shows the spec is wrong, ask the user, then update the spec and note it on the ticket.
+- **Build epic**: `MAP-2` "Build: Meme Cutter v1" (`trekker epic show MAP-2`). Seven milestone tickets tagged `build:milestone`, each with subtasks and a "Done when" check:
 
-## Resolved (11 of 12)
+  | Ticket | Milestone | Waits for |
+  |---|---|---|
+  | TKT-13 | Probe: chained Enhance passes | none |
+  | TKT-17 | Skeleton: Tauri app, Recipe, worker, RGBA preview | none |
+  | TKT-23 | Import | TKT-17 |
+  | TKT-29 | Editor | TKT-23 |
+  | TKT-36 | Save | TKT-29 |
+  | TKT-41 | macOS tools | TKT-29, TKT-13 |
+  | TKT-47 | Release | TKT-36, TKT-41 |
 
-TKT-1 product shape, TKT-2 Konva, TKT-3 Rust image libraries, TKT-4 Swift sidecar helper, TKT-5 $0 publishing, TKT-6 meme test set, TKT-7 live bot test, TKT-9 editor screen layout, TKT-10 import edge cases, TKT-11 processing architecture, TKT-8 Apple tools test. Each resolved ticket's answer is its "Answer:" comment. Later user decisions are extra comments, so read all comments, not only the answer.
+  Subtasks share the TKT number sequence, which is why the milestone numbers jump.
+- **Planning history**: epic `MAP-1` (completed), tickets TKT-1 to TKT-12. Every decision is already in the spec; read a ticket's comments only to learn *why* something was decided.
+- **Repo**: https://github.com/unyin/meme-cutter-for-telegram (public, MIT). The TKT-9 prototype is on the throwaway branch `prototype/tkt-9-editor`: reference only, never merge, don't build on its code.
 
-Decisions from TKT-8 (2026-12-20) that change earlier tickets:
-- **Enhance stays on Apple Super Resolution**; Real-ESRGAN is dropped (TKT-1). **Enhance is only offered when the content is drawn larger than its own pixels** (Scale over 100%), so its input is at most 512 px and re-runs take about 0.1–0.3 s; the TKT-11 stage order stays.
-- **Transparency in Enhance:** upscale colour over black, upscale alpha with Lanczos, divide colour by alpha, put alpha back (option B, ~5 lines). A blank-output check ('Enhance failed') covers an Apple bug with thin inputs over 1024 px; no padding, no dialog.
-- **Remove background keeps caption text** by default: Vision text-line boxes added to the subject mask. 'Keep text' checkbox, checked by default; toggling re-runs nothing and is not an undo step; each Remove background step records the value it used (Recipe field). Notices: 'No subject found', 'Preparing text recognition (first time only)' (first-ever run took 30 s).
-- **No subject picker in v1**; it is in the V2 Parking Lot. `GLOSSARY.md` gains Remove background / Keep text.
-- **Model download still untested** (model already installed, under SIP: MobileAsset com.apple.videoeffect.ISR, 66 MB). Results: `.scratch/sticker-editor/research/tkt-8-apple-tools-results.md`; images in `test-set/tkt8-output/` (local, gitignored; view with `python3 -m http.server` from that folder, since Brave won't load the images from a file:// page in Documents).
+## How to work a milestone
 
-Decisions from TKT-11 (2026-12-20) that change earlier tickets:
-- **WebP is libwebp-sys at method 4**, not image-webp. **PNG is lossless only**: if it doesn't fit, its Save card is disabled ('Too large for Telegram… Save as WebP'). No quantiser; the repo stays MIT (TKT-3, TKT-10 comments).
-- **Only Rust resizes; Konva only places pixels**, so preview equals export. The webview owns the **Recipe** (new `GLOSSARY.md` term), Rust owns the pixels. One background worker. Raw RGBA over binary IPC.
-- **Mac tools show on every OS**, disabled with a reason where unavailable; the helper contract is documented as the way in for Windows/Linux (TKT-4, TKT-9 comments).
-- **Nudges use zundo pause()/resume()**, not a debounced handleSet. **Clipboard: clipboard-rs directly.** CMYK: moxcms with an embedded profile, plus a notice.
-- Facts and benchmark numbers: `.scratch/sticker-editor/research/tkt-11-facts.md`. The test set needs a profiled CMYK case (TKT-6 comment).
+- Claim it, work its subtasks in order, and mark each subtask completed as it's done so the board shows progress.
+- Add a checkpoint comment (`-a agent`) before any context reset: done, next, files touched.
+- When the user decides something, save it as a `-a user` comment straight away.
+- Before marking a milestone completed: check its "Done when", add a summary comment, update `LIBRARIES.md` for any library added or changed (with version), and update this file. Commit; push only when the user says so.
 
-Decisions from TKT-10 (2026-12-20) that change earlier tickets:
-- **Rotate/flip is in v1** (90° turns plus H/V flip; `GLOSSARY.md` Orientation). It applies before everything else, and the Crop box turns with the image. The Parking Lot gains free-angle rotation, HEIC/AVIF and pasting an image link (TKT-1 comment).
-- **New libraries**: zustand + zundo (undo/redo), tauri-plugin-dialog (`LIBRARIES.md`).
-- **TKT-11 inherits three facts to check** (its comment): a clipboard plugin that reads Finder file references, zundo `limit` with a debounced `handleSet`, and profile-less CMYK.
+## How the user likes decisions asked (from planning; repeat it)
 
-Decisions from the session before that change earlier tickets:
-- **UI framework is React** (user decision, recorded on TKT-11). Svelte is dropped. React and react-konva are in `LIBRARIES.md`.
-- **The Crop trial is over** (TKT-1 update). A dedicated Crop tool is back. Canvas plus Placement no longer counts as cropping. `GLOSSARY.md` has the new Crop definition.
-- **The 512 side is set with a lock button per side, with no swapping** (TKT-1 update). Locking the other side makes it 512 and leaves the first side's value alone.
-- **Shift+Alt snap**: the midpoint of an image edge goes onto the midpoint of the matching Canvas edge (`GLOSSARY.md`, Snap).
-- **Content past the Canvas edge**: warn in the save dialog, don't block.
+- Numbered rounds. Every question shows its own lettered options in a small table (how it works, gains, costs, lines or hours) with the recommended one marked, so a letter or "yes" answers it. Never mention an "option A" without listing the others.
+- When the user asks "why?" or "how much extra effort?", answer with a concrete example and an hour estimate, then re-ask with letters.
+- For visual choices, show the results (e.g. on Telegram dark and light backgrounds) before asking. Serve local image pages with `python3 -m http.server`, because Brave won't load images from a file:// page in ~/Documents.
+- Before a "confirmed", have a table ready of what is a library and what is bespoke (with line counts).
 
-## Open
+## Standing rules
 
-1. **TKT-12 Write the spec** (last). It must include everything in TKT-8's, TKT-9's, TKT-10's and TKT-11's answers and update comments, plus the zoom/pan requirement: scroll or pinch to zoom, middle mouse or two-finger scroll to pan. A mouse wheel and a trackpad scroll both arrive as wheel events, so telling them apart needs a heuristic or a setting.
-
-Rule from wayfinder: resolve one ticket per session (research tickets excepted).
-
-## How the last session ran (worked well, repeat it)
-
-- Grilling in numbered rounds, each question with a recommended answer, so "yes" accepts it. The user answers per question and sometimes asks "why?" or "how much extra effort?": answer with a concrete example and an hour estimate, then re-ask as A/B/C.
-- Save each round's answers as a `-a user` comment on the ticket straight away, so nothing is lost if the session ends mid-ticket.
-- Before closing, the user asked which parts are libraries and which are bespoke. Have that table ready (library, or bespoke with a line count) before asking "confirmed".
-- The user often asks "explain the other options and their trade-offs" before deciding: give a table of 3–5 options (how it works, gains, costs, line count) and re-ask with letters. Facts come from background sub-agents; the user decides.
-- On "confirmed": write the `-a agent` "Answer:" comment, mark the ticket completed, add comments on any earlier tickets it changes, update `GLOSSARY.md`, `LIBRARIES.md`, the epic description's decision list and this file, then commit. Push only when the user says so.
+- Existing libraries first. Bespoke code only for the pieces in spec section 16; anything new gets named and justified (ticket comment) and goes in `LIBRARIES.md`.
+- GPL/AGPL allowed, but the repo licence would switch; currently everything is permissive and the repo is MIT.
+- The user pays nothing: no paid signing, notarisation or services.
+- Vocabulary in `GLOSSARY.md`; ideas for later go in the spec's V2 Parking Lot (section 19).
+- The user's global rules (`~/.claude/CLAUDE.md`): to-dos go first or last in a message, input requests come as checklists, and UI work must not flicker or jump.
 
 ## Trekker gotchas
 
 - Task statuses are `todo`, `in_progress`, `completed`, `wont_fix`, `archived` (not `done`).
-- Comments: `trekker comment add TKT-n -a user|agent -c "..."`. Epic text: `trekker epic update MAP-1 -d "..."` (replaces the whole description, so dump it, edit it, then write it back).
-
-## Standing rules to remember
-
-- Existing libraries first. Bespoke code only for glue, named and justified in the spec.
-- GPL/AGPL allowed, but every library goes in `LIBRARIES.md`, and the repo license switches if one is chosen.
-- The user pays nothing: no paid signing, notarization or services.
-- Vocabulary is in `GLOSSARY.md`; ideas for later go in the spec's V2 Parking Lot.
-- The user's global rules are in `~/.claude/CLAUDE.md`: to-dos go first or last in a message, input requests come as checklists, and UI work must not flicker or jump.
+- Comments: `trekker comment add TKT-n -a user|agent -c "..."`. Subtasks: `trekker subtask list|update`.
+- Epic text: `trekker epic update MAP-2 -d "..."` replaces the whole description, so dump it, edit it, then write it back.
+- The epic prefix is `MAP` for every epic (project config), so build epics are MAP-n too.
 
 ## Files worth knowing
 
-- `GLOSSARY.md`, `LIBRARIES.md`, `docs/agents/issue-tracker.md`
-- `.scratch/sticker-editor/research/`: cited research notes for TKT-2/3/4/5, plus `editor-ui-libraries.md` (why Filerobot was ruled out; shadcn/ui).
-- `.scratch/sticker-editor/test-set/`: 4 real memes plus 12 derived edge cases. The images are gitignored and stay on this Mac. `README.md` maps each file to its case, and `make_test_set.py` rebuilds `derived/`.
-- `.scratch/sticker-editor/bot-test/`: the files used for TKT-7.
-- **Prototype**: `git switch prototype/tkt-9-editor`, then `cd .scratch/sticker-editor/prototype-editor && bun install && bun dev`, and open http://localhost:5199/?variant=A. On `main` only its ignored `node_modules/` folder is left behind.
+- `.scratch/sticker-editor/spec.md` (the build spec), `GLOSSARY.md`, `LIBRARIES.md`, `docs/agents/issue-tracker.md`.
+- `.scratch/sticker-editor/research/`: cited notes behind the decisions; `tkt-8-probe/` is the Swift probe TKT-13 extends; `tkt-11-facts.md` has the encoder benchmarks.
+- `.scratch/sticker-editor/test-set/`: 4 real memes plus 12 derived edge cases (images gitignored, local to this Mac). `README.md` maps each file to its case; `make_test_set.py` rebuilds `derived/` (TKT-23 adds a profiled CMYK case).
+- `.scratch/sticker-editor/bot-test/`: the files from the live @stickers test (TKT-7).
+- Prototype: `git switch prototype/tkt-9-editor`, then `cd .scratch/sticker-editor/prototype-editor && bun install && bun dev`, open http://localhost:5199/?variant=A.
