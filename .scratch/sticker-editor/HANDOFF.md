@@ -14,7 +14,7 @@ Last session: 2026-12-21. Planning finished (TKT-12 spec signed off, MAP-1 compl
 - Rust (`src-tauri/src/`): `recipe.rs` (the Recipe, ts-rs), `pipeline.rs` (stage order + per-stage cache; Orientation, Crop, Enhance, Remove background, Trim are pass-throughs marked with their ticket), `worker.rs` (one worker, single latest-request slot), `lib.rs` (commands `open_dev_image`, `render`).
 - Webview (`src/editor/`): `store.ts` (zustand + zundo, only the Recipe is history), `pixels.ts` (RGBA reply → canvas), `CanvasView.tsx` (Konva), `Shell.tsx` (toolbar, inspector, Suggestion bar, notice strip).
 - `open_dev_image` loads the hard-coded test-set file `derived/transparent-edges.png` with a stand-in Fit; TKT-23 replaces it with Import and the Suggestion.
-- The inspector lies over the right of the Canvas area; the Canvas is always centred in the part left of it, so nothing moves (checked by pixel-diffing screenshots: 0 changed pixels outside the inspector).
+- The inspector is hidden only while the Suggestion is shown (store `phase`), with no close control (user decision, spec 5.4). It lies over the right of the Canvas area; the Canvas is always centred in the part left of it, so nothing moves (checked by pixel-diffing screenshots: 0 changed pixels outside the inspector).
 - Screenshots of the dev window: `screencapture -x -o -l <window id>` (find the id with CGWindowListCopyWindowInfo). Scripted clicks need Accessibility permission, which the user has not given; don't ask for it.
 
 ## Where things are

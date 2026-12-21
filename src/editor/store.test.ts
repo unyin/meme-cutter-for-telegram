@@ -24,21 +24,23 @@ test("each commit is one undo step; UI state is not history", () => {
   const ed = useEditor.getState();
   ed.openImage(image);
   ed.commit((r) => ({ ...r, output: "packIcon", canvas: { width: 100, height: 100 } }));
-  ed.setInspectorOpen(true);
+  ed.startEditing();
   ed.setNotice({ kind: "note", text: "hi" });
   const history = useEditor.temporal.getState();
   expect(history.pastStates.length).toBe(1);
   history.undo();
   expect(useEditor.getState().recipe?.output).toBe("sticker");
-  expect(useEditor.getState().inspectorOpen).toBe(true);
+  expect(useEditor.getState().phase).toBe("editing");
   useEditor.temporal.getState().redo();
   expect(useEditor.getState().recipe?.canvas).toEqual({ width: 100, height: 100 });
 });
 
-test("opening an image clears the history", () => {
+test("opening an image clears the history and shows the Suggestion", () => {
   const ed = useEditor.getState();
   ed.openImage(image);
+  ed.startEditing();
   ed.commit((r) => ({ ...r, trim: true }));
   ed.openImage(image);
   expect(useEditor.temporal.getState().pastStates.length).toBe(0);
+  expect(useEditor.getState().phase).toBe("suggestion");
 });

@@ -65,21 +65,18 @@ export function Toolbar() {
 
 const SECTIONS = ["Frame", "Canvas", "Size", "Enhance", "Position", "Tools"];
 
-/** Fixed width, laid over the right of the Canvas area so the Canvas never moves (spec 5.2, 5.4). */
+/**
+ * Fixed width, laid over the right of the Canvas area so the Canvas never moves (spec 5.2, 5.4).
+ * Hidden only while the Suggestion is shown; open the whole time after Manual or Adjust, with no close control.
+ */
 export function Inspector() {
-  const open = useEditor((s) => s.inspectorOpen);
-  const setOpen = useEditor((s) => s.setInspectorOpen);
+  const open = useEditor((s) => s.phase === "editing");
   return (
     <aside
       style={{ width: INSPECTOR_WIDTH }}
       className={cn("absolute inset-y-0 right-0 flex flex-col overflow-y-auto border-l bg-card", !open && "invisible")}
       aria-hidden={!open}
     >
-      <div className="flex h-10 shrink-0 items-center justify-end px-2">
-        <Button variant="ghost" size="icon-sm" aria-label="Close inspector" onClick={() => setOpen(false)}>
-          <X />
-        </Button>
-      </div>
       {SECTIONS.map((title, i) => (
         <div key={title}>
           {i > 0 && <Separator />}
@@ -113,15 +110,15 @@ function NoticeStrip() {
 }
 
 export function SuggestionBar() {
-  const setOpen = useEditor((s) => s.setInspectorOpen);
+  const startEditing = useEditor((s) => s.startEditing);
   const hasImage = useEditor((s) => s.recipe !== null);
   return (
     <footer className="flex h-14 shrink-0 items-center gap-3 border-t bg-card px-4">
       <NoticeStrip />
-      <Button variant="outline" className="w-24" disabled={!hasImage} onClick={() => setOpen(true)}>
+      <Button variant="outline" className="w-24" disabled={!hasImage} onClick={startEditing}>
         Manual
       </Button>
-      <Button variant="outline" className="w-24" disabled={!hasImage} onClick={() => setOpen(true)}>
+      <Button variant="outline" className="w-24" disabled={!hasImage} onClick={startEditing}>
         Adjust
       </Button>
       <Button className="w-24" disabled>

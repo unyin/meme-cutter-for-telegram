@@ -1,5 +1,5 @@
 // Editor state (spec 13.1, 8). The Recipe lives here and zundo keeps its history; everything else
-// (the open image, the inspector, the notice) is UI state outside the history.
+// (the open image, the phase, the notice) is UI state outside the history.
 import { create } from "zustand";
 import { temporal } from "zundo";
 import type { OpenedImage } from "@/bindings/OpenedImage";
@@ -7,16 +7,20 @@ import type { Recipe } from "@/bindings/Recipe";
 
 export type Notice = { kind: "error" | "note"; text: string };
 
+/** 'suggestion': the Suggestion is shown, inspector hidden. 'editing': after Manual or Adjust, inspector always open. */
+export type Phase = "suggestion" | "editing";
+
 type EditorState = {
   image: OpenedImage | null;
   recipe: Recipe | null;
-  inspectorOpen: boolean;
+  phase: Phase;
   notice: Notice | null;
   /** A new image: fresh Recipe, history cleared (spec 8: one history per image). */
   openImage: (image: OpenedImage) => void;
   /** One committed change = one undo step. */
   commit: (change: (r: Recipe) => Recipe) => void;
-  setInspectorOpen: (open: boolean) => void;
+  /** Manual or Adjust: the inspector opens and stays open. */
+  startEditing: () => void;
   setNotice: (notice: Notice | null) => void;
 };
 
@@ -25,14 +29,14 @@ export const useEditor = create<EditorState>()(
     (set) => ({
       image: null,
       recipe: null,
-      inspectorOpen: false,
+      phase: "suggestion",
       notice: null,
       openImage: (image) => {
-        set({ image, recipe: image.recipe });
+        set({ image, recipe: image.recipe, phase: "suggestion" });
         useEditor.temporal.getState().clear();
       },
       commit: (change) => set((s) => (s.recipe ? { recipe: change(s.recipe) } : {})),
-      setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
+      startEditing: () => set({ phase: "editing" }),
       setNotice: (notice) => set({ notice }),
     }),
     {
