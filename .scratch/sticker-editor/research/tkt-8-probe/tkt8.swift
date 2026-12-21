@@ -2,6 +2,7 @@
 // Each command runs in its own process, like the real sidecar would.
 //   tkt8 lift    IN OUTDIR NAME            -> NAME-lift.png, NAME-mask.png, NAME-lift-iN.png per instance
 //   tkt8 enhance IN OUTDIR NAME [MAXSIDE]  -> NAME-sr.png (+ alpha variants), NAME-lanczos.png
+//   tkt8 chain   IN OUTDIR NAME [MAXSIDE]  -> TKT-13: two chained 4x passes (16x, 8x) vs Lanczos
 //   tkt8 status                            -> model status, never downloads
 // One JSON object on stdout. Apple's log noise goes to stderr.
 import Foundation
@@ -250,6 +251,75 @@ case "lifttext":
     let cut = img.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: mask])
     out["ms_text_compose"] = ms(t)
     write(cut, "\(dir)/\(name)-lifttext.png")
+    emit()
+
+case "chain":
+    // TKT-13: two chained 4x passes (16x), 16x halved (8x), against Lanczos and one-pass-then-Lanczos.
+    // For images with alpha, the transparency divide runs once at the end ("after") or after each pass ("between").
+    guard args.count >= 5 else { fail("usage: tkt8 chain IN OUTDIR NAME [MAXSIDE]") }
+    guard #available(macOS 26.0, *) else { fail("needs macOS 26", 3) }
+    let (inPath, dir, name) = (args[2], args[3], args[4])
+    var img = load(inPath)
+    let alpha = hasAlpha(inPath)
+    if args.count >= 6, let maxSide = Double(args[5]) {
+        let s = maxSide / max(img.extent.width, img.extent.height)
+        if s < 1 { img = lanczos(img, scale: s) }
+    }
+    write(img, "\(dir)/\(name)-input.png")
+    out["w"] = Int(img.extent.width); out["h"] = Int(img.extent.height); out["has_alpha"] = alpha
+    if max(img.extent.width, img.extent.height) > 256 { out["note"] = "over the 256 px limit for chained passes" }
+
+    /// Straight colour from colour-upscaled-over-black divided by the upscaled alpha (clamped to >= 1/255), alpha put back.
+    func divide(_ colour: CIImage, _ greyAlpha: CIImage) -> CIImage {
+        let a = greyAlpha.applyingFilter("CIColorClamp", parameters: [
+            "inputMinComponents": CIVector(x: 1 / 255, y: 1 / 255, z: 1 / 255, w: 0), "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1)])
+        let straight = colour.applyingFilter("CIDivideBlendMode", parameters: [kCIInputBackgroundImageKey: colour, kCIInputImageKey: a])
+            .applyingFilter("CIColorClamp").cropped(to: colour.extent)
+        return withMask(straight, greyAlpha)
+    }
+    /// Mean and standard deviation of luma over the whole image (0-255): a blank-output check.
+    func stats(_ i: CIImage) -> [String: Double] {
+        let w = Int(i.extent.width), h = Int(i.extent.height)
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        ctx.render(i.settingAlphaOne(in: i.extent), toBitmap: &buf, rowBytes: w * 4, bounds: i.extent, format: .RGBA8, colorSpace: sRGB)
+        var s = 0.0, s2 = 0.0
+        for p in stride(from: 0, to: buf.count, by: 4) {
+            let y = 0.2126 * Double(buf[p]) + 0.7152 * Double(buf[p + 1]) + 0.0722 * Double(buf[p + 2]); s += y; s2 += y * y
+        }
+        let n = Double(w * h), m = s / n
+        return ["mean": (m * 10).rounded() / 10, "std": ((s2 / n - m * m).squareRoot() * 10).rounded() / 10]
+    }
+    func save(_ i: CIImage, _ suffix: String) {
+        write(i, "\(dir)/\(name)-\(suffix).png")
+        out["stats_\(suffix)"] = stats(i); out["size_\(suffix)"] = "\(Int(i.extent.width))x\(Int(i.extent.height))"
+    }
+
+    save(lanczos(img, scale: 16), "lz16")
+    save(lanczos(img, scale: 8), "lz8")
+    let opaque = img.settingAlphaOne(in: img.extent)   // premultiplied in Core Image, so transparent pixels are black
+    var t = Date()
+    let p1 = superRes(opaque, label: "pass1")
+    let p2 = superRes(p1, label: "pass2")
+    out["ms_two_passes"] = ms(t); t = Date()
+    if !alpha {
+        save(p2, "sr16")
+        save(lanczos(p2, scale: 0.5), "sr8")
+        save(lanczos(p1, scale: 4), "sr4lz16")
+        save(lanczos(p1, scale: 2), "sr4lz8")
+    } else {
+        let a4 = alphaAsGrey(lanczos(img, scale: 4)), a16 = alphaAsGrey(lanczos(img, scale: 16))
+        // After: chain the colour passes over black, divide once by the 16x Lanczos alpha.
+        let after = divide(p2, a16)
+        save(after, "sr16-after"); save(lanczos(after, scale: 0.5), "sr8-after")
+        // Between: divide after pass 1, put the result back over black, second pass, divide by Lanczos 4x of the 4x alpha.
+        let s1 = divide(p1, a4)
+        let q2 = superRes(s1.settingAlphaOne(in: s1.extent), label: "pass2_between")
+        let between = divide(q2, alphaAsGrey(lanczos(s1, scale: 4)))
+        save(between, "sr16-between"); save(lanczos(between, scale: 0.5), "sr8-between")
+        // One pass, divide, then Lanczos the rest of the way.
+        save(lanczos(s1, scale: 4), "sr4lz16"); save(lanczos(s1, scale: 2), "sr4lz8")
+    }
+    out["ms_compose_and_write"] = ms(t)
     emit()
 
 default:

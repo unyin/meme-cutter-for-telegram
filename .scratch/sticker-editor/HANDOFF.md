@@ -5,7 +5,7 @@ Last session: 2026-12-21. Planning finished (TKT-12 spec signed off, MAP-1 compl
 ## Start the next session here
 
 1. `trekker serve` from the repo root (board at http://127.0.0.1:3000/). If port 3000 is busy, an earlier server is still running; use it.
-2. `trekker ready`: pick the ticket the user names, else the lowest id. Right now **TKT-13** (Probe: chained Enhance passes) and **TKT-17** (Skeleton) are unblocked. TKT-13 is the smaller one (about one session).
+2. `trekker ready`: pick the ticket the user names, else the lowest id. Right now only **TKT-17** (Skeleton) is unblocked. TKT-13 (chained Enhance probe) was completed 2026-12-21: 8×/16× stay as two Apple passes, transparency divide once after both (spec 6.8).
 3. `trekker task update TKT-n -s in_progress`, then read the ticket (`trekker task show`, `trekker subtask list`, `trekker comment list`) and the spec sections it names.
 
 ## Where things are
@@ -15,7 +15,7 @@ Last session: 2026-12-21. Planning finished (TKT-12 spec signed off, MAP-1 compl
 
   | Ticket | Milestone | Waits for |
   |---|---|---|
-  | TKT-13 | Probe: chained Enhance passes | none |
+  | TKT-13 | Probe: chained Enhance passes (completed) | none |
   | TKT-17 | Skeleton: Tauri app, Recipe, worker, RGBA preview | none |
   | TKT-23 | Import | TKT-17 |
   | TKT-29 | Editor | TKT-23 |
@@ -59,7 +59,7 @@ Last session: 2026-12-21. Planning finished (TKT-12 spec signed off, MAP-1 compl
 ## Files worth knowing
 
 - `.scratch/sticker-editor/spec.md` (the build spec), `GLOSSARY.md`, `LIBRARIES.md`, `docs/agents/issue-tracker.md`.
-- `.scratch/sticker-editor/research/`: cited notes behind the decisions; `tkt-8-probe/` is the Swift probe TKT-13 extends; `tkt-11-facts.md` has the encoder benchmarks.
+- `.scratch/sticker-editor/research/`: cited notes behind the decisions; `tkt-8-probe/` is the Swift probe (TKT-13 added its `chain` command; outputs and viewer in `test-set/tkt13-output/`, gitignored); `tkt-11-facts.md` has the encoder benchmarks.
 - `.scratch/sticker-editor/test-set/`: 4 real memes plus 12 derived edge cases (images gitignored, local to this Mac). `README.md` maps each file to its case; `make_test_set.py` rebuilds `derived/` (TKT-23 adds a profiled CMYK case).
 - `.scratch/sticker-editor/bot-test/`: the files from the live @stickers test (TKT-7).
 - Prototype: `git switch prototype/tkt-9-editor`, then `cd .scratch/sticker-editor/prototype-editor && bun install && bun dev`, open http://localhost:5199/?variant=A.
