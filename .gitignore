@@ -9,3 +9,15 @@ dist/
 .scratch/sticker-editor/test-set/*
 !.scratch/sticker-editor/test-set/README.md
 !.scratch/sticker-editor/test-set/make_test_set.py
+
+# App build output and editor files
+*.log
+dist-ssr/
+*.local
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Local throwaway output (dev logs, screenshots)
+.scratch/tmp/
+.scratch/tauri-dev.log

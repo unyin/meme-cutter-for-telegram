@@ -394,7 +394,7 @@ Standing rule: existing libraries first. Each piece below exists because no main
 - **Worst-case test**: lossy WebP at its lowest quality on a worst-case image stays under the cap. [TKT-10, TKT-11]
 - **Bot-test files**: `.scratch/sticker-editor/bot-test/` (TKT-7) show what the live bot accepted.
 - **Telegram rule tests** (Rust): every test-set image goes through Suggestion, encode (WebP and PNG, Sticker and Pack Icon), then decode, and the test checks exact dimensions, format, byte cap and no animation. The rules hold by construction, so these tests catch only our own bugs (a rounding slip giving 511×512, a byte count taken too early, an animated-WebP header). There is no in-app check at save time. [TKT-12]
-- **Hardware checks before release**: a Logitech MX with smooth scrolling zooms in Automatic mode (5.2); two chained Enhance passes look right (6.8).
+- **Hardware checks before release**: a Logitech MX with smooth scrolling zooms in Automatic mode (5.2); two chained Enhance passes look right (6.8; done in TKT-13 on the user's Mac, 2026-12-21).
 
 ## 18. Out of scope
 

@@ -5,8 +5,17 @@ Last session: 2026-12-21. Planning finished (TKT-12 spec signed off, MAP-1 compl
 ## Start the next session here
 
 1. `trekker serve` from the repo root (board at http://127.0.0.1:3000/). If port 3000 is busy, an earlier server is still running; use it.
-2. `trekker ready`: pick the ticket the user names, else the lowest id. Right now only **TKT-17** (Skeleton) is unblocked. TKT-13 (chained Enhance probe) was completed 2026-12-21: 8×/16× stay as two Apple passes, transparency divide once after both (spec 6.8).
+2. `trekker ready`: pick the ticket the user names, else the lowest id. Right now only **TKT-23** (Import) is unblocked. Completed 2026-12-21: TKT-13 (8×/16× stay as two Apple passes, divide once after both; spec 6.8) and TKT-17 (Skeleton).
 3. `trekker task update TKT-n -s in_progress`, then read the ticket (`trekker task show`, `trekker subtask list`, `trekker comment list`) and the spec sections it names.
+
+## The app (from TKT-17)
+
+- Run: `bun install`, then `bun tauri dev`. Tests: `bun run test` (bun tests in `src/`, then `cargo test`). After changing a Rust type with `#[ts(export)]`: `bun run bindings` (writes `src/bindings/`, committed).
+- Rust (`src-tauri/src/`): `recipe.rs` (the Recipe, ts-rs), `pipeline.rs` (stage order + per-stage cache; Orientation, Crop, Enhance, Remove background, Trim are pass-throughs marked with their ticket), `worker.rs` (one worker, single latest-request slot), `lib.rs` (commands `open_dev_image`, `render`).
+- Webview (`src/editor/`): `store.ts` (zustand + zundo, only the Recipe is history), `pixels.ts` (RGBA reply → canvas), `CanvasView.tsx` (Konva), `Shell.tsx` (toolbar, inspector, Suggestion bar, notice strip).
+- `open_dev_image` loads the hard-coded test-set file `derived/transparent-edges.png` with a stand-in Fit; TKT-23 replaces it with Import and the Suggestion.
+- The inspector lies over the right of the Canvas area; the Canvas is always centred in the part left of it, so nothing moves (checked by pixel-diffing screenshots: 0 changed pixels outside the inspector).
+- Screenshots of the dev window: `screencapture -x -o -l <window id>` (find the id with CGWindowListCopyWindowInfo). Scripted clicks need Accessibility permission, which the user has not given; don't ask for it.
 
 ## Where things are
 
@@ -16,7 +25,7 @@ Last session: 2026-12-21. Planning finished (TKT-12 spec signed off, MAP-1 compl
   | Ticket | Milestone | Waits for |
   |---|---|---|
   | TKT-13 | Probe: chained Enhance passes (completed) | none |
-  | TKT-17 | Skeleton: Tauri app, Recipe, worker, RGBA preview | none |
+  | TKT-17 | Skeleton: Tauri app, Recipe, worker, RGBA preview (completed) | none |
   | TKT-23 | Import | TKT-17 |
   | TKT-29 | Editor | TKT-23 |
   | TKT-36 | Save | TKT-29 |
