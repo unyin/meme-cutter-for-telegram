@@ -1,0 +1,420 @@
+# Spec: Meme-to-Telegram sticker editor
+
+Status: **Signed off by the user, 2026-12-21** (TKT-12).
+
+A compact Tauri 2 desktop app that turns one meme image at a time into a Telegram **Sticker** or **Pack Icon**, ready to upload by hand through the @stickers bot.
+
+- **Vocabulary**: `GLOSSARY.md` is canonical. Capitalised terms (Source Image, Canvas, Placement, Recipe, …) mean exactly what it says. This spec does not repeat the definitions.
+- **Libraries**: `LIBRARIES.md` is canonical for every library, version and licence. This spec names libraries only where it says what they do.
+- **Decisions**: every rule here comes from a resolved ticket on Trekker epic `MAP-1` (TKT-1 to TKT-11). The ticket is given in brackets so a builder can read the reasoning.
+- **Prototype**: branch `prototype/tkt-9-editor`, folder `.scratch/sticker-editor/prototype-editor/` (React + shadcn/ui + react-konva). It shows the agreed layout and interactions. It is throwaway: never merge it, don't build on its code.
+
+---
+
+## 1. Product
+
+- **Name**: the app is called **Meme Cutter** (Launchpad, menu bar, Dock; Apple advises a short name under 16 characters). The full name **Meme Cutter for Telegram** is used in the window title, the About box, the README and the repo. [TKT-12]
+- Tauri 2 desktop app, React webview, Rust core. macOS first; Windows and Linux built by CI in the same release. [TKT-1, TKT-11]
+- Public open-source repo (MIT). Personal use: no accounts, no analytics, no network use except the one-time Apple model download. [TKT-1]
+- One Source Image at a time. Output is a Sticker or a Pack Icon, chosen with a switch in the toolbar. [TKT-1]
+- Output is always a static image. [TKT-1]
+
+## 2. Telegram limits
+
+Tested against the live @stickers bot. [TKT-1, TKT-7]
+
+| Output | Size | Formats | Byte cap the app enforces | Real bot limit |
+|---|---|---|---|---|
+| Sticker | one side exactly 512 px, the other 1–512 px | WebP or PNG | **512,000 bytes** (safety margin) | 524,288 bytes |
+| Pack Icon | exactly 100×100 px | WebP or PNG | 128 KB | 128 KB (the 32 KB figure is not enforced for static icons) |
+
+- A transparency channel is saved **only when the image has transparent pixels**. The bot accepts opaque PNG and WebP with or without one. [TKT-7, TKT-1 CMT-9]
+- The app never writes a file over its cap. [TKT-1]
+
+## 3. Flow
+
+1. The user brings in a Source Image (section 4).
+2. The app shows the **Suggestion** at once. [TKT-1]
+   - Sticker: Trim. The Canvas's longest side is 512 and the other side follows the content's proportions. The content is drawn at the largest size up to 100% Scale that fits, centred.
+   - Pack Icon: Trim, then the content is drawn at the largest size up to 100% Scale that fits inside 100×100, centred.
+   - **On Macs where Enhance is available**, when the trimmed image is smaller than the target (longest side under 512, or under 100 for a Pack Icon), the Suggestion also turns Enhance on at the suggested factor and Fits the result (section 6.8). Opening such an image waits for Enhance (about 0.1–0.3 s; up to 2.7 s on the first-ever run). So the Suggestion can differ between a Mac and other systems. [TKT-12]
+   - Remove background is never part of the Suggestion.
+3. The bottom **Suggestion bar** offers **Manual / Adjust / Confirm**. [TKT-1, TKT-9]
+   - Confirm opens the Save dialog with the Suggestion as it is.
+   - Adjust opens the inspector, starting from the Suggestion.
+   - Manual resets to the untouched Source Image and opens the inspector.
+4. **Revert to Suggestion** in the toolbar throws away edits and goes back to the Suggestion (one undo step). [TKT-9, TKT-10]
+5. Save (section 9).
+
+The Suggestion is computed in Rust and returned as a Recipe. It is **not** re-run on a frame change or an Orientation change. [TKT-10, TKT-11]
+
+## 4. Import
+
+### 4.1 Ways in [TKT-10]
+
+- **Drop** a file on the window (Tauri drag-drop events). Several files dropped: the first opens, the notice strip says 'Opened 1 of N'.
+- **Open…** (Cmd+O), via tauri-plugin-dialog.
+- **Paste** (Cmd+V), checked in this order:
+  1. Cursor in a text or number box: normal text paste, nothing else.
+  2. Finder file reference(s): open the first as if dropped. Ignore the Finder icon image that comes with it.
+  3. Image data: opens as an image named 'Pasted image' (also its default save name).
+  4. Text: notice 'Clipboard holds text, not an image'. Links are not downloaded.
+  5. Anything else or empty: notice 'Clipboard has no image'.
+  - Clipboard access is clipboard-rs called directly from two Tauri commands: files first, then image data as PNG bytes in memory; Linux file URIs are percent-decoded. [TKT-11]
+  - Known limit: a GIF copied from a browser usually arrives as a single still.
+- Any way in that would replace unsaved edits asks **'Discard changes?'** first (tauri-plugin-dialog).
+
+### 4.2 Decoding [TKT-10, TKT-11]
+
+- Formats: whatever the `image` crate decodes: JPEG (.jpg/.jpeg/.jfif/.jpe), PNG, WebP, GIF, BMP, TIFF.
+- The format is read from the **file contents** (`image::ImageReader::with_guessed_format`), never from the extension. A wrong extension gets a neutral note: '<name> is really a WebP file. Opened anyway.' The JPEG extensions count as one format. Files are never renamed.
+- A failed decode never replaces the current image; the error goes in the notice strip (red).
+- **Size limits** [TKT-1]: either side over 5120 px is rejected before anything else, with an error telling the user to shrink it. There is **no lower limit**: TKT-1's 52 px floor and its import-time upscale dialog are dropped. A small image opens like any other and stays at its own size unless Enhance enlarges it. [TKT-12]
+
+### 4.3 Colour and orientation [TKT-10, TKT-11]
+
+- EXIF orientation is applied silently on import. The upright pixels are the Source Image.
+- Everything is converted silently to sRGB with moxcms and saved with no profile. Untagged means sRGB. Display P3, Adobe RGB and other profiles convert silently.
+- **CMYK**:
+  - With an embedded profile: decode with zune-jpeg to CMYK, invert, convert with moxcms using that profile (matches ColorSync within a mean difference of 0.8). The `image` crate ignores embedded CMYK profiles, so it can't be used for this path.
+  - Without a profile: the `image` crate's simple formula.
+  - No bundled CMYK profile.
+  - Either way, a neutral note: 'Converted from CMYK to RGB. Colours may differ slightly.' No 'convert?' prompt: WebP/PNG can't hold CMYK and Telegram assumes sRGB.
+
+### 4.4 Animated GIF and WebP [TKT-1, TKT-10]
+
+- Frame 1 is used first.
+- A **Frame** section sits at the top of the inspector: slider, 'n of N', previous/next buttons, and the note 'Saves as a still image'. Its space is reserved for every image so nothing jumps.
+- Changing the frame keeps every edit (Orientation, Crop, Canvas, Placement, tools). It is one undo step. The Suggestion is not re-run.
+
+## 5. Editor screen
+
+Layout A (Apple Photos / Preview style) in Telegram-style dark colours with a blue accent. See the prototype. [TKT-9]
+
+**Rule for the whole UI** (user's global rule): no flicker and no layout jumps. The Canvas stays still while panels, tools or options change. Elements that update keep a fixed size; only their contents change.
+
+### 5.1 Top toolbar [TKT-9, TKT-10]
+
+File name · **Sticker / Pack Icon** switch · fixed-size **Undo / Redo** buttons · **Revert to Suggestion** · fixed-width **view zoom %** readout · **Save…**
+
+### 5.2 Canvas area
+
+- Fills the middle and never moves when the inspector or tools open or close.
+- **View zoom and pan** (required, not prototyped) [TKT-9 CMT-21, TKT-12]: a mouse scroll wheel or a trackpad pinch/spread zooms; middle-mouse drag or a trackpad two-finger scroll pans. Above 100% view zoom the preview shows hard pixels; below 100% it smooths. [TKT-11]
+  - Range 25%–800%. A new image opens at Fit. Cmd+0 = Fit, Cmd+1 = 100%, Cmd+= / Cmd+− step. Zoom centres on the pointer.
+  - View menu › **Scroll zoom**: **Automatic** (default) or **Manual**. Saved between launches (section 10).
+  - **Automatic, macOS**: a wheel event can't say which device sent it, and WebKit doesn't give the page the native gesture phase. So Rust reads it: a local `NSEvent` monitor (objc2-app-kit) looks at each scroll's `phase` / `momentumPhase`. A phase means a trackpad or Magic Mouse, so it **pans**; no phase means a wheel mouse, so it **zooms**. This includes smooth-scrolling mice such as a Logitech MX with Logi Options+, whose precise deltas fool other checks. Rust forwards every Canvas scroll to the webview already labelled, and the webview ignores its own wheel events over the Canvas, so the first scroll of a gesture is never handled the wrong way. Precise wheel deltas are scaled down to line-like steps so zoom speed stays even.
+  - **Automatic, Windows/Linux**: a guess from the wheel numbers (a notched tick, `wheelDeltaY` a multiple of 120 with no sideways movement, zooms; anything else pans).
+  - Pinch (a wheel event with Ctrl set) always zooms. Cmd+scroll always zooms.
+  - **Manual**: scroll pans, Cmd+scroll or pinch zooms, middle-drag pans (as in Figma). No detection.
+  - **Check on hardware**: several projects report that a Logitech MX with smooth scrolling sends no phase, but this is unproven. Test once with a real MX before release.
+  - No library does this: `wheel-gestures` (npm) detects momentum, not the device, and no Rust or Tauri crate exposes the phase.
+- At 100% view zoom the preview **is** the export, pixel for pixel (section 13.3).
+
+### 5.3 Bottom Suggestion bar [TKT-9, TKT-10]
+
+- Left: the **notice strip**. One line, fixed height, always present, blank when idle. Errors in red; notes neutral with an × to dismiss. Every notice in this spec uses it.
+- Right: **Manual / Adjust / Confirm**.
+
+### 5.4 Inspector (right, fixed width; opened by Adjust or Manual) [TKT-9, TKT-10, TKT-8]
+
+Sections, top to bottom:
+
+1. **Frame** (animated files; space reserved always) — section 4.4.
+2. **Canvas** — rows `Height [box] [512]`, `Width [box] [512]`, `[512×512] [Shrink canvas to image]`. Pack Icon: fixed 100×100, controls disabled.
+3. **Size** — slider, Scale % box, drawn Height and Width boxes (both always shown, each editable, keeps proportions), **Fit**, **Fill**.
+4. **Enhance** — row 1: 'Enhance' with a toggle switch. Row 2: four fixed-size segmented buttons **2× 4× 8× 16×**; the suggested factor is preselected and marked with a small dot; unavailable factors are greyed with the reason as a tooltip. Present with the same height on every OS (section 6.8). [TKT-12]
+5. **Position** — X, Y, **Center**, Overhang readout clockwise `T R B L` in px (amber when above 0).
+6. **Tools** — Trim; Remove background + **Keep text** checkbox + **Edge** slider; **Crop…** / **Reset crop**; four fixed-size icon buttons Rotate left, Rotate right, Flip horizontal, Flip vertical.
+
+Number boxes commit on Enter and clamp to their range, and re-sync after every Enter (typing 600 into a 512 side snaps back to 512). [TKT-9 CMT-22]
+
+## 6. Editing behaviour
+
+Every change listed here is one undo step unless it says otherwise (section 8).
+
+### 6.1 Canvas [TKT-1, TKT-9]
+
+- Sticker: each side has a **512 lock button**. The locked side is 512 and its box is read-only; the other side is editable, 1–512. Locking the other side makes it 512 and leaves the first side at its value (512×300 becomes 512×512). Content stays centred. No swapping.
+- **512×512** preset: one click.
+- **Shrink canvas to image**: shrinks only the non-512 side to the drawn content.
+- Live resize by dragging Canvas edge handles or typing. While one edge is dragged, the content stays fixed relative to the opposite edge. Edge drags are whole Canvas pixels.
+- **Shift+drag on a Canvas edge handle** snaps it to the image's edges (8 px magnetism, guide line). [TKT-9 CMT-21]
+- Pack Icon: always 100×100.
+
+### 6.2 Size (Scale) [TKT-1, TKT-9, TKT-11]
+
+- Scale is a percentage of the image's own pixel size (after Enhance, of the enhanced image); **range 10–100%**, the same for every image. Stored exactly, shown with 2 decimals, can be typed. [TKT-12; TKT-1 had 10–1000%]
+- **No plain enlarging**: content is never drawn larger than its own pixels. The only way to enlarge is Enhance (6.8). Where Enhance is unavailable (Windows, Linux, macOS before 26), a small image stays at its own size inside the Canvas, with transparent space around it. That is still a valid Sticker. Windows and Linux developers can add their own upscaler through the helper contract (section 14).
+- The drawn width and height are whole pixels.
+- **Fit**: largest size up to 100% with nothing hanging off the Canvas. **Fill**: covers the Canvas with overflow hanging off, but never past 100%, so a small image may not cover it.
+- While the slider is dragged, Konva stretches the last bitmap as a draft; Rust's resized bitmap replaces it on release at the same size and position (no jump).
+
+### 6.3 Position and Snap [TKT-1, TKT-9]
+
+- Position is always whole pixels. Arrow keys move 1 px (see 8 for how nudges merge in undo).
+- Plain drag: no snap.
+- **Shift+drag**: content edges snap to Canvas edges.
+- **Alt+drag**: content centrelines snap to Canvas centrelines.
+- **Shift+Alt+drag**: the midpoint of a content edge snaps to the midpoint of the matching Canvas edge.
+- Magnetism starts at 8 px. Guide lines show whenever it snaps.
+- **Center** button centres the content.
+- **Content past the Canvas edge is allowed**: the Overhang readout shows it, and the Save dialog warns (section 9). It never blocks saving.
+
+### 6.4 Crop [TKT-9, TKT-1 CMT-20]
+
+- A deliberate tool. **Crop…** opens a crop box over the image: 8 handles, drag inside to move, rule-of-thirds lines, the outside dimmed. The box shows its size and snaps in **Canvas pixels**.
+- **Apply** (Enter) or **Cancel** (Esc). **Reset crop** removes it.
+- Stored in Source Image pixels. Keeps Scale. The visible pixels don't move on Apply or Reset.
+- Crop overrides Trim.
+
+### 6.5 Trim [TKT-1, TKT-9]
+
+- Removes fully transparent rows and columns at the edges only.
+- When there is nothing to trim, the UI says so (the button explains instead of doing nothing silently).
+
+### 6.6 Orientation [TKT-10]
+
+- Rotate left (Cmd+L), Rotate right (Cmd+R), Flip horizontal, Flip vertical. 90° steps only; one shared orientation value, 8 states.
+- Applies to the Source Image before everything else (the same stage as the EXIF fix).
+- The Crop box turns and flips with the image, so the same content stays cropped.
+- Placement keeps its centre and Scale (drawn width and height swap on a turn). The Canvas is unchanged.
+- One undo step each. The Suggestion is not re-run.
+
+### 6.7 Remove background (macOS 14+) [TKT-4, TKT-8]
+
+- Apple Vision subject lifting through the helper (section 14). All subjects found are kept.
+- **Keep text** checkbox, checked by default: Vision text-line boxes (accurate recogniser) are added to the subject mask, so captions survive, each line with its own background as a box.
+  - Toggling the checkbox runs nothing and is not an undo step.
+  - Each Remove background step records the Keep text value it ran with (a field in the Recipe). Re-runs caused by a Crop change use the recorded value, not the checkbox.
+- Notices: 'No subject found' (a normal result, e.g. screenshot memes); 'Preparing text recognition (first time only)' (the first-ever run on a Mac took 30 s).
+- About 0.15 s per run once warm.
+- **Edge** slider, 0–3 px, default 0 [TKT-12]: shrinks the cut-out edge by N px and softens it over the same width, to remove halos. Done in Rust on the alpha channel (imageproc erode and blur) right after Remove background, so moving it never re-runs the helper. A Recipe field of the Remove background step; one undo step on release. Fixed size; disabled while Remove background is off.
+
+### 6.8 Enhance (macOS 26+) [TKT-1, TKT-4, TKT-8]
+
+- Apple VideoToolbox Super Resolution. Apple only does 4×, so every factor is built from 4× passes:
+
+  | Factor | Made by | Available when the image (after Crop) has a longest side of |
+  |---|---|---|
+  | 2× | one 4× pass, then halve (Lanczos) | under 512 px |
+  | 4× | one 4× pass | under 512 px |
+  | 8× | two 4× passes, then halve | 256 px or less |
+  | 16× | two 4× passes | 256 px or less |
+
+  The 256 px limit keeps the second pass's input at 1024 px or less, inside Apple's 1920 px input limit and clear of its blank-output bug. Two chained passes are **untested** (TKT-8 tested single passes): probe them once on the 40 px cartoon before building.
+- **Enhance is a toggle in the Recipe, not a one-off change.** It sits after Crop in the pipeline, so it always works from the original pixels and re-runs by itself whenever the Crop changes. An enhanced image is never enhanced again.
+- **Available** only while the image after Crop is smaller than the target: longest side under 512 px (Sticker) or under 100 px (Pack Icon). Otherwise the toggle is off and disabled with 'Already large enough'. So its input is always under 512 px: re-runs take about 0.1–0.3 s warm; the worst cold first run measured 2.7 s (at 1080 px).
+- **Factor**: the **suggested** factor is the smallest one that brings the longest side to the target (512 or 100), and it carries a small dot. The Recipe stores 'suggested' until the user clicks a factor. A factor the user picked **sticks** across Crops. If a Crop makes it unavailable, it falls back to the suggested one. A bigger factor than the suggested one gives room to push parts of the image off the Canvas with the Size slider. Clicking a factor while the toggle is off turns Enhance on.
+- **After Enhance turns on** (or the factor changes), the enhanced image counts as the new 100% and the content is **Fit** to the Canvas, centred. Enhance plus Fit is one undo step.
+- **A Crop that makes the image large enough turns Enhance off** (part of the same undo step as the Crop).
+- Toggle and factor changes are one undo step each.
+- Transparency: Super Resolution makes everything opaque. The helper upscales the colour with transparent pixels left black, upscales alpha with Lanczos, divides the colour by the upscaled alpha (CIDivideBlendMode, alpha clamped to ≥ 1/255) and puts the alpha back.
+- Apple bug: with the long side over 1024 px and the short side 128 px or less, it silently returns blank white. Unreachable under the 512 px and 256 px rules. A blank-output check shows 'Enhance failed' and leaves the image at 100%. No padding, no dialog.
+- **Model download**: the model (MobileAsset `com.apple.videoeffect.ISR`, isrnet_4x, 66 MB) downloads once, started by the first time Enhance turns on (by the user or by the Suggestion), as its own helper process (never on the worker), with progress in the notice strip. A failed download returns to 'download required', so retry is just another click. The download itself is untested and is **not** a release check (user decision, TKT-12): the model was already on the user's new Mac and may come preinstalled; the failure handling above covers a download that goes wrong.
+
+### 6.9 Mac tools on other systems [TKT-11, TKT-4]
+
+- Remove background and the Enhance section are **shown on every OS**, so the inspector is identical everywhere.
+- macOS: start disabled; enabled by the helper's `caps` answer at startup.
+- Old macOS: disabled with the reason (e.g. 'Needs macOS 26 or later').
+- Windows and Linux: disabled with the tooltip 'Uses Apple's on-device tools, unavailable on this OS'.
+
+## 7. Notices (all in the notice strip)
+
+| Text | Kind | Source |
+|---|---|---|
+| 'Opened 1 of N' | note | several files dropped |
+| '<name> is really a <FORMAT> file. Opened anyway.' | note | wrong extension |
+| 'Converted from CMYK to RGB. Colours may differ slightly.' | note | CMYK import |
+| 'Clipboard holds text, not an image' | note | paste |
+| 'Clipboard has no image' | note | paste |
+| decode error / too large (over 5120 px) | error | import |
+| 'No subject found' | note | Remove background |
+| 'Preparing text recognition (first time only)' | note | first Remove background |
+| 'Enhance failed' | error | Enhance |
+| 'Already large enough' / '8× needs an image 256 px or smaller' | tooltip | Enhance section |
+| model download progress / failure | note / error | first Enhance |
+
+## 8. Undo and redo [TKT-10, TKT-11]
+
+- zustand holds the Recipe; zundo keeps its history. Cmd+Z / Shift+Cmd+Z, plus the toolbar buttons.
+- One history per image, capped at 100 steps, cleared when a new image opens.
+- One step per committed change: drag end, Enter commit, tool apply, turn/flip, Canvas change, frame change, Manual, Revert to Suggestion.
+- **Arrow nudges merge** with zundo `pause()`/`resume()`: the first nudge records a normal step, then history pauses; it resumes after 0.5 s without a nudge. Any other action (undo included) resumes first, so only nudges ever merge. (A debounced `handleSet` was rejected: it swallows other changes made within 0.5 s and stores the wrong past state, zundo issue #132.)
+- Not undo steps: the Keep text checkbox, view zoom and pan.
+
+## 9. Save [TKT-1, TKT-9, TKT-10, TKT-11]
+
+### 9.1 Dialog
+
+- Opened by **Save…** or **Confirm**.
+- **Two fixed-size cards, WebP and PNG**, side by side. WebP is selected by default. Both are encoded in parallel when the dialog opens; each card shows a spinner in place of its size until known. Switching format never changes the dialog's size. The WebP card shows 'Lossless' or 'Lossy, quality N'.
+- **PNG card disabled** when lossless PNG doesn't fit: 'Too large for Telegram (N KB, max 512 KB). Save as WebP.' Lossy WebP always fits, so both cards are never disabled at once.
+- Editable **file name**; default `<original name>.webp` / `.png` ('Pasted image' for a paste). The box edits only the name: the extension is shown after it and always follows the chosen card, so WebP data can never be saved as `.png`. [TKT-12]
+- **Folder** row with **Choose…** (native folder picker via tauri-plugin-dialog). Starts in the last-used folder.
+- **Amber warning** with per-edge counts when content hangs past the Canvas. Warns, never blocks.
+- Never overwrites the Source Image.
+- The final size in KB is always shown.
+
+### 9.2 Encoding
+
+- **WebP**: libwebp-sys (bundled libwebp 1.6.0) at **method 4**. Lossless first; if over the cap, lossy stepping down from quality 100 until it fits. Every real test meme fit losslessly with about 40% headroom.
+- **PNG**: lossless only, `png` + `oxipng`. No quantiser, no step-down.
+- Over the cap even at the lowest WebP quality is unreachable (512×512 at a low quality is far under the cap). A guard still marks that card 'Too large' and disables it, and a worst-case test covers lossy WebP at its lowest quality.
+- Transparency channel only when there are transparent pixels (section 2).
+
+## 10. Settings kept between launches [TKT-12]
+
+- Stored with tauri-plugin-store (a JSON file in the app's config folder). No Settings window.
+- **Last save folder**: where the Save dialog starts.
+- **View › Scroll zoom**: Automatic / Manual (section 5.2).
+- **View › Snap distance**: 4 / 8 / 12 / 16 px, default 8. Applies to content snaps and Canvas edge-handle snaps.
+- Not a setting: the format. WebP is preselected every time.
+
+## 11. Keyboard and accessibility [TKT-12]
+
+| Keys | Action |
+|---|---|
+| Cmd+O | Open… |
+| Cmd+V | Paste (section 4.1) |
+| Cmd+S | Save… |
+| Cmd+Z / Shift+Cmd+Z | Undo / Redo |
+| Cmd+L / Cmd+R | Rotate left / right |
+| Arrow / Shift+Arrow | Nudge 1 px / 10 px (merged in undo, section 8) |
+| Enter / Esc | Apply / Cancel Crop; Enter commits a number box |
+| Cmd+0 / Cmd+1 / Cmd+= / Cmd+− | View zoom: Fit / 100% / in / out |
+
+- Every shortcut also appears in the app's menus.
+- No single-letter tool keys.
+- Accessibility: keyboard focus and ARIA roles from shadcn/ui (Radix), plus a text label (`aria-label` and tooltip) on every icon-only button (rotate, flip, undo, redo).
+
+## 12. Platforms and distribution [TKT-5]
+
+- **CI**: `tauri-apps/tauri-action@v1`, matrix mac arm64, mac x64, `ubuntu-22.04`, Windows. Uploads to a draft release. Free on a public repo.
+- **macOS**: ad-hoc signed (`signingIdentity: "-"`), not notarised. Tauri signs the Swift sidecar with the same identity and Hardened Runtime. Users click **Open Anyway** once in System Settings › Privacy & Security.
+- **Windows**: unsigned NSIS/MSI. Users click **More info › Run anyway** in SmartScreen; Smart App Control may block it.
+- **Linux**: AppImage, `.deb`, `.rpm`, all unsigned, from the one Ubuntu job.
+- **No paid signing, notarisation or services, ever.** (User rule.)
+- The user turns on read/write workflow permissions in GitHub. The builder publishes each draft release by hand.
+- **Icon and README** [TKT-12]: the builder makes a placeholder icon (`tauri icon` from a simple SVG; the user may swap it later) and a README with install steps and the per-OS first-open notes.
+- **No update check** in v1 (the app is for the user alone). The app makes no network calls except the Apple model download.
+
+## 13. Architecture [TKT-11]
+
+### 13.1 Who owns what
+
+- **Webview (React)** owns the **Recipe**: Orientation, Crop, tools on (with Remove background's recorded Keep text, and Enhance's factor: 'suggested' or the one picked), frame, Canvas, Placement. Stored in zustand; history in zundo.
+- **Rust core** owns the pixels: the decoded Source Image, a cache of each stage's result, the Suggestion (returned as a Recipe) and every encode.
+- The Recipe type is defined in Rust; its TypeScript type is generated with **ts-rs**.
+
+### 13.2 Pipeline (stage order)
+
+decode → EXIF → sRGB → pick frame → Orientation → Crop → Enhance → Remove background (+ Edge) → Trim → resize to drawn size → place on Canvas → encode
+
+- Each stage's result is cached; a Recipe change re-runs only the stages after the first one it touches.
+- The order stays because an Enhance re-run after a Crop change measured 0.1–0.3 s (the threshold for revisiting was 2 s). [TKT-8]
+
+### 13.3 Preview equals export
+
+- **Only Rust resizes** (fast_image_resize, Lanczos3, alpha-aware). Konva only places pixels.
+- Konva draws Rust's bitmap at whole-pixel positions with image smoothing off. Export composes the same bitmap at the same offset with the same Rust function. So at 100% view zoom the preview is the export.
+- Moving the content never needs Rust.
+
+### 13.4 Transport
+
+- Raw RGBA over Tauri's binary IPC response (`tauri::ipc::Response`), put into `ImageData` on a canvas for Konva. No PNG round trip.
+
+### 13.5 Threading
+
+- **One background worker** runs every Rust job: renders, tool runs, Save encodes. It has a **latest-request-only slot**, so the UI never freezes and stale work never runs. Single-threaded, so the cache needs no locks.
+- Why one worker: tools sit before resize in the pipeline, so a second render worker would either wait anyway or show un-enhanced pixels and then re-render (a visible double change).
+- The Save dialog's two encodes run in parallel.
+- The Enhance model download runs as its own helper process with streamed progress, never on the worker.
+
+## 14. macOS helper and the helper contract [TKT-4, TKT-8, TKT-11]
+
+### 14.1 Build and ship
+
+- One small Swift command-line tool, `sticker-helper`, built with the Command Line Tools (`swiftc -target …-apple-macos14`), universal via `lipo`.
+- Shipped as a Tauri sidecar listed **only** in `tauri.macos.conf.json` (`externalBin`; keep it out of the base config, because arrays are replaced, not merged). Windows and Linux builds need no binary.
+- Called from Rust with `app.shell().sidecar("sticker-helper")` (tauri-plugin-shell). Calls from Rust need no shell capability.
+- Uses only system frameworks: Vision, VideoToolbox, Core Image.
+
+### 14.2 Contract (documented in the repo so a Windows or Linux helper can be added)
+
+- Images go in and out as **RGBA PNG temp files**: `--in <path> --out <path>`. Never image bytes over stdout (the shell plugin's `output()` inserts newline bytes).
+- The helper prints **one JSON object on stdout**. Stderr is ignored (Apple frameworks log noise there).
+- Commands:
+  - `caps` → e.g. `{"macos":"27.3","subjectLift":true,"enhance":{"supported":true,"scaleFactors":[4],"maxInput":1920,"model":"ready","percent":1.0}}`. Run at startup; drives the button states.
+  - `remove-background --in --out [--keep-text]` → mask applied, alpha kept; 'no subject found' is a normal JSON result, not an error.
+  - `enhance --in --out --factor 2|4|8|16` → built from 4× passes as in section 6.8, with the transparency fix and the blank-output check; rejects input over 1920 px, or a factor its input is too large for, with a clear error.
+  - `enhance-download` → spawned (not `output()`); streams JSON Lines `{"progress":0.42}` about every 250 ms, then `{"done":true}`; on failure `{"error":"…","code":N}` and a non-zero exit.
+- Another OS adds a helper by implementing this contract and listing it in that OS's Tauri config.
+
+## 15. Libraries
+
+All in `LIBRARIES.md`. All permissive; the repo stays MIT. Add any new library there the moment it is chosen.
+
+## 16. Bespoke code
+
+Standing rule: existing libraries first. Each piece below exists because no maintained library does it; each is glue between libraries or Apple APIs.
+
+| Piece | Lines (est.) | Why no library | Ticket |
+|---|---|---|---|
+| Modifier-gated snapping with guide lines (Shift / Alt / Shift+Alt, Canvas edge-handle snap) | ~80 | Fabric's guidelines are object-to-object and always on; Moveable unmaintained since 2023; Konva's demo has no licence | TKT-2 |
+| Pixel rounding, arrow nudges, opposite-edge anchoring | ~30 | A few lines of glue each on Konva | TKT-2 |
+| Render worker with latest-request slot | ~25 | App-specific job queue | TKT-11 |
+| Per-stage pixel cache | ~40 | App-specific pipeline | TKT-11 |
+| Resize / place / compose glue | ~40 | Joins fast_image_resize to the Canvas model | TKT-11 |
+| RGBA over IPC | ~30 | Tauri gives the transport; this is the two ends | TKT-11 |
+| WebP step-down + PNG 'Too large' guard | ~20 | No crate does "smallest quality that fits N bytes" | TKT-3, TKT-11 |
+| CMYK embedded-profile path | ~30 | `image` ignores CMYK profiles; joins zune-jpeg to moxcms | TKT-11 |
+| Clipboard commands | ~35 | clipboard-rs is the library; this is the Cmd+V order | TKT-10, TKT-11 |
+| Nudge pause/resume | ~15 | zundo provides pause/resume; this times it | TKT-11 |
+| Caps-driven button states | ~20 | App-specific | TKT-11 |
+| Trim | ~15 | No maintained crate trims transparent edges only | TKT-3 |
+| Crop/Placement remap on turn/flip | ~40 | App-specific geometry | TKT-10 |
+| Wrong-extension check | ~10 | Compare sniffed format to extension | TKT-10 |
+| Fixed-height notice strip | ~30 | UI glue | TKT-10 |
+| Frame switching that keeps edits | ~25 | App-specific | TKT-10 |
+| Swift helper (Vision, VideoToolbox, Core Image glue, incl. transparency divide, text boxes, blank check, download) | ~135–235 | Existing wrappers (bgbgone, apple-vision) lack Enhance or need macOS 26 | TKT-4, TKT-8 |
+
+| View zoom and pan (range, shortcuts, readout, Manual mode, wheel-number guess) | ~70 | Konva gives stage scale and position; the rules are app-specific | TKT-12 |
+| macOS scroll-phase monitor and forwarding | ~60 | No crate or JS library tells a wheel mouse from a trackpad; WebKit hides the phase. objc2-app-kit gives the bindings | TKT-12 |
+| Enhance factors: suggested factor, enable rules, sticky pick, auto-off on Crop, Enhance + Fit | ~35 | App-specific | TKT-12 |
+| Edge slider (erode + soften alpha) | ~20 | imageproc does the erode and blur; this wires it into the pipeline | TKT-12 |
+| Settings in the View menu | ~20 | tauri-plugin-store stores them; this is the menu wiring | TKT-12 |
+| Rule-check tests (Suggestion → encode → decode → check) | tests | No crate knows Telegram's rules | TKT-12 |
+
+## 17. Testing
+
+- **Test set**: `.scratch/sticker-editor/test-set/` (images gitignored, local to the user's Mac; `README.md` maps each file to its case; `make_test_set.py` rebuilds `derived/`). 4 real memes plus 12 derived cases: tiny, huge, very wide, very tall, transparent edges, white border, .jfif, EXIF orientation 6, profile-less CMYK, Display P3, animated GIF, animated WebP. [TKT-6]
+- **To add**: a CMYK JPEG with an embedded profile, made with a free colord profile (e.g. FOGRA39L_coated), not Apple's Generic CMYK. [TKT-6 CMT-44]
+- **Worst-case test**: lossy WebP at its lowest quality on a worst-case image stays under the cap. [TKT-10, TKT-11]
+- **Bot-test files**: `.scratch/sticker-editor/bot-test/` (TKT-7) show what the live bot accepted.
+- **Telegram rule tests** (Rust): every test-set image goes through Suggestion, encode (WebP and PNG, Sticker and Pack Icon), then decode, and the test checks exact dimensions, format, byte cap and no animation. The rules hold by construction, so these tests catch only our own bugs (a rounding slip giving 511×512, a byte count taken too early, an animated-WebP header). There is no in-app check at save time. [TKT-12]
+- **Hardware checks before release**: a Logitech MX with smooth scrolling zooms in Automatic mode (5.2); two chained Enhance passes look right (6.8).
+
+## 18. Out of scope
+
+- Animated or video stickers (.TGS, .WEBM). Output is static only.
+- Uploading to Telegram from the app. The user uploads through @stickers by hand.
+- Remove background and Enhance on Windows and Linux. The buttons show, disabled, and the helper contract is documented for anyone who wants to add them.
+- Paid signing, notarisation or any paid service.
+
+## 19. V2 Parking Lot
+
+Recorded, not designed.
+
+- Batch editing.
+- Free-angle rotation.
+- Axis lock while dragging.
+- HEIC and AVIF import.
+- Pasting an image link (downloading an image from a copied URL).
+- A subject picker for Remove background when Vision finds several subjects (v1 keeps all).
+- Apple Intelligence emoji suggestions for each Sticker.
+- A unified sticker manager that this tool becomes part of.
+- Flatpak packaging.
+- A paint brush to restore or erase parts of a Remove background cut-out (v1 has the Edge slider only).
+- Update notice or auto-update (tauri-plugin-updater with a free update-signing key).

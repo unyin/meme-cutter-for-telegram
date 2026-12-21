@@ -14,6 +14,9 @@ Every third-party library, model and platform framework the app uses, with its l
 | libwebp-sys (`libwebp-sys`, bundles libwebp 1.6.0) | 0.14.5 | MIT; libwebp BSD-3-Clause | No | WebP encode at method 4: lossless first, then lossy step-down | not built yet | n/a (already permissive) |
 | png (`png`) + oxipng (`oxipng`, pulls `libdeflater`) | 0.18.1 / 10.2.1 | MIT OR Apache-2.0 / MIT (libdeflater Apache-2.0) | No | Lossless PNG encode and shrink (no quantiser) | not built yet | n/a (already permissive) |
 | clipboard-rs (`clipboard-rs`) | 0.3.6 | MIT | No | Cmd+V: copied Finder files and image data, called directly from two Tauri commands | not built yet | n/a (already permissive) |
+| Tauri store plugin (`@tauri-apps/plugin-store` + `tauri-plugin-store`) | 2.5.1 | MIT OR Apache-2.0 | No | Settings kept between launches: last save folder, Scroll zoom mode, Snap distance | not built yet | n/a (already permissive) |
+| objc2-app-kit (`objc2-app-kit`) | 0.3.2 | Zlib OR Apache-2.0 OR MIT | No | macOS only: NSEvent local monitor reading each scroll's phase, to tell a wheel mouse from a trackpad | not built yet | n/a (already permissive) |
+| imageproc (`imageproc`) | 0.27.0 | MIT | No | Edge slider: erode and blur the alpha channel after Remove background | not built yet | n/a (already permissive) |
 | Tauri shell plugin (`tauri-plugin-shell`) | 2.x | Apache-2.0 OR MIT | No | Calling the macOS Swift helper sidecar | not built yet | n/a (already permissive) |
 | ts-rs (`ts-rs`) | 12.0.1 | MIT | No | Generating the TypeScript Recipe type from the Rust struct | not built yet | n/a (already permissive) |
 | Konva (`konva`) | 10.14.0 | MIT | No | Canvas editor: rendering, dragging, clipping, edge handles, preview export | not built yet | n/a (already permissive) |

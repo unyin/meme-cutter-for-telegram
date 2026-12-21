@@ -2,11 +2,11 @@
 
 Last session: 2026-12-20 (TKT-8 resolved and committed, not pushed). Stopped at a clean point. Nothing is half-done.
 
-## Start the next session here
+## Status: planning finished (2026-12-21)
 
-1. `trekker serve` from the repo root (board at http://127.0.0.1:3000/). If port 3000 is busy, the last session's server is still running; use it.
-2. `trekker task update TKT-12 --status in_progress`.
-3. Write `.scratch/sticker-editor/spec.md` (TKT-12, the last ticket). Read every ticket's comments first (`trekker comment list TKT-n`), not only the Answers: later tickets add update comments to earlier ones.
+- **TKT-12 resolved; all 12 tickets done; epic MAP-1 marked completed.** `.scratch/sticker-editor/spec.md` is signed off and is the single document to build from.
+- Next phase is building, which is outside the wayfinder map. Start by reading `spec.md`; its section 17 lists the two hardware checks (Logitech MX zoom in Automatic mode; two chained Enhance passes, probe on the 40 px cartoon first).
+- Not pushed yet unless the user said so.
 
 ## Where things are
 
