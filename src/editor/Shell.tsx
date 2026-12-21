@@ -22,6 +22,8 @@ export function Toolbar() {
   const canUndo = useStore(useEditor.temporal, (t) => t.pastStates.length > 0);
   const canRedo = useStore(useEditor.temporal, (t) => t.futureStates.length > 0);
   const { undo, redo } = useEditor.temporal.getState();
+  const editing = useEditor((s) => s.phase === "editing");
+  const revertToSuggestion = useEditor((s) => s.revertToSuggestion);
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-3 border-b bg-card px-4">
@@ -50,7 +52,7 @@ export function Toolbar() {
       <Button variant="ghost" size="icon" aria-label="Redo" disabled={!canRedo} onClick={() => redo()}>
         <Redo2 />
       </Button>
-      <Button variant="ghost" size="sm" disabled>
+      <Button variant="ghost" size="sm" disabled={!editing} onClick={revertToSuggestion}>
         Revert to Suggestion
       </Button>
       <span className="w-14 text-right text-sm tabular-nums text-muted-foreground" aria-label="View zoom">

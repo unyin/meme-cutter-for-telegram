@@ -21,6 +21,8 @@ type EditorState = {
   commit: (change: (r: Recipe) => Recipe) => void;
   /** Manual or Adjust: the inspector opens and stays open. */
   startEditing: () => void;
+  /** Throws edits away and shows the Suggestion again, inspector hidden. One undo step (spec 3, 8). */
+  revertToSuggestion: () => void;
   setNotice: (notice: Notice | null) => void;
 };
 
@@ -37,12 +39,14 @@ export const useEditor = create<EditorState>()(
       },
       commit: (change) => set((s) => (s.recipe ? { recipe: change(s.recipe) } : {})),
       startEditing: () => set({ phase: "editing" }),
+      revertToSuggestion: () => set((s) => (s.image ? { recipe: s.image.recipe, phase: "suggestion" } : {})),
       setNotice: (notice) => set({ notice }),
     }),
     {
       limit: 100,
-      // Only the Recipe is history; UI state changes are not undo steps.
-      partialize: (s) => ({ recipe: s.recipe }),
+      // A step is recorded only when the Recipe changes. The phase rides along, so undoing a Revert to
+      // Suggestion (or a Manual) also brings back the inspector state that went with it.
+      partialize: (s) => ({ recipe: s.recipe, phase: s.phase }),
       equality: (a, b) => a.recipe === b.recipe,
     },
   ),

@@ -118,7 +118,7 @@ File name · **Sticker / Pack Icon** switch · fixed-size **Undo / Redo** button
 
 ### 5.4 Inspector (right, fixed width; opened by Adjust or Manual) [TKT-9, TKT-10, TKT-8]
 
-- It is the tool window: hidden only while the Suggestion is shown, open the whole time after Manual or Adjust. There is no control to close it. It lies over the right of the Canvas area, and the Canvas is always centred in the part left of it, so showing it moves nothing. [TKT-17, user]
+- It is the tool window: hidden only while the Suggestion is shown, open the whole time after Manual or Adjust. There is no control to close it. Revert to Suggestion shows the Suggestion, so it hides the inspector; undoing the Revert brings the edits and the inspector back. It lies over the right of the Canvas area, and the Canvas is always centred in the part left of it, so showing it moves nothing. [TKT-17, user]
 
 Sections, top to bottom:
 
