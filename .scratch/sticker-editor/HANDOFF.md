@@ -1,10 +1,10 @@
 # Handoff: Meme Cutter build
 
-Last session: 2026-12-21. Planning finished (TKT-12 spec signed off, MAP-1 completed) and the build epic MAP-2 was created. Everything is committed and pushed. Nothing is half-done.
+Last session: 2026-12-21. The probe (TKT-13) and the app skeleton (TKT-17) are completed; Import (TKT-23) is next and not started. The same day added two repo skills in `.claude/skills/`: `session-start` and `session-end`. No app code changed with them.
 
 ## Start the next session here
 
-1. `trekker serve` from the repo root (board at http://127.0.0.1:3000/). If port 3000 is busy, an earlier server is still running; use it.
+1. Run the `session-start` skill: it handles the board, checks these notes against git and Trekker, and briefs the user on the next ticket. It has not had a full run yet, so fix the skill if a step doesn't fit.
 2. `trekker ready`: pick the ticket the user names, else the lowest id. Right now only **TKT-23** (Import) is unblocked. Completed 2026-12-21: TKT-13 (8×/16× stay as two Apple passes, divide once after both; spec 6.8) and TKT-17 (Skeleton).
 3. `trekker task update TKT-n -s in_progress`, then read the ticket (`trekker task show`, `trekker subtask list`, `trekker comment list`) and the spec sections it names.
 
@@ -41,12 +41,12 @@ Last session: 2026-12-21. Planning finished (TKT-12 spec signed off, MAP-1 compl
 - Claim it, work its subtasks in order, and mark each subtask completed as it's done so the board shows progress.
 - Add a checkpoint comment (`-a agent`) before any context reset: done, next, files touched.
 - When the user decides something, save it as a `-a user` comment straight away.
-- Before marking a milestone completed: check its "Done when", add a summary comment, update `LIBRARIES.md` for any library added or changed (with version), and update this file. Commit; push only when the user says so.
+- Before marking a milestone completed: check its "Done when", add a summary comment, update `LIBRARIES.md` for any library added or changed (with version), and update this file. Commit; push only when the user says so (typing `/session-end` counts).
 
-## How the user likes decisions asked (from planning; repeat it)
+## How the user likes decisions asked
 
-- Numbered rounds. Every question shows its own lettered options in a small table (how it works, gains, costs, lines or hours) with the recommended one marked, so a letter or "yes" answers it. Never mention an "option A" without listing the others.
-- When the user asks "why?" or "how much extra effort?", answer with a concrete example and an hour estimate, then re-ask with letters.
+The global `decision-round` skill (in `~/.claude/skills/`, not in this repo) holds the format and the check against earlier decisions. Specific to this project:
+
 - For visual choices, show the results (e.g. on Telegram dark and light backgrounds) before asking. Serve local image pages with `python3 -m http.server`, because Brave won't load images from a file:// page in ~/Documents.
 - Before a "confirmed", have a table ready of what is a library and what is bespoke (with line counts).
 
