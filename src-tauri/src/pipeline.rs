@@ -72,6 +72,8 @@ fn key(stage: Stage, r: &Recipe) -> Key {
 #[derive(Default)]
 pub struct Pipeline {
     source: Option<Source>,
+    /// Counts imports, so a render asked for with the previous image's Recipe can be told apart.
+    image_id: u32,
     /// `cache[i]` is the result of `STAGES[i]`, with the key it ran with.
     cache: Vec<(Key, Image)>,
     /// Stages the last render actually ran (for tests and timing logs).
@@ -79,9 +81,16 @@ pub struct Pipeline {
 }
 
 impl Pipeline {
-    pub fn load(&mut self, source: Source) {
+    /// Returns the new image's id.
+    pub fn load(&mut self, source: Source) -> u32 {
         self.source = Some(source);
         self.cache.clear();
+        self.image_id += 1;
+        self.image_id
+    }
+
+    pub fn image_id(&self) -> u32 {
+        self.image_id
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
@@ -120,9 +129,26 @@ fn run(stage: Stage, recipe: &Recipe, source: &Source, input: Option<&Image>) ->
         Stage::Crop => Ok(input()),             // TKT-29
         Stage::Enhance => Ok(input()),          // TKT-41
         Stage::RemoveBackground => Ok(input()), // TKT-41
-        Stage::Trim => Ok(input()),             // TKT-23
+        // Crop overrides Trim (spec 6.4).
+        Stage::Trim if recipe.trim && recipe.crop.is_none() => Ok(trim(&input())),
+        Stage::Trim => Ok(input()),
         Stage::Resize => resize_to_scale(&input(), recipe.placement.scale_percent),
     }
+}
+
+/// Cuts fully transparent rows and columns off the edges (spec 6.5). A fully transparent image stays as it is.
+pub fn trim(img: &Image) -> Image {
+    let (w, h) = (img.width as usize, img.height as usize);
+    let visible = |x: usize, y: usize| img.rgba[(y * w + x) * 4 + 3] != 0;
+    let row = |y: &usize| (0..w).any(|x| visible(x, *y));
+    let (Some(top), Some(bottom)) = ((0..h).find(row), (0..h).rfind(row)) else { return img.clone() };
+    let column = |x: &usize| (top..=bottom).any(|y| visible(*x, y));
+    let (Some(left), Some(right)) = ((0..w).find(column), (0..w).rfind(column)) else { return img.clone() };
+    if (left, top, right + 1, bottom + 1) == (0, 0, w, h) {
+        return img.clone();
+    }
+    let rgba = (top..=bottom).flat_map(|y| &img.rgba[(y * w + left) * 4..(y * w + right + 1) * 4]).copied().collect();
+    Image::new((right - left + 1) as u32, (bottom - top + 1) as u32, rgba)
 }
 
 /// Drawn size for a Scale: whole pixels, at least 1 (spec 6.2).
@@ -208,6 +234,23 @@ mod tests {
         assert_eq!(img.rgba.len(), 20 * 10 * 4);
         assert_eq!(drawn_size(40, 20, 10.0), (4, 2));
         assert_eq!(drawn_size(3, 3, 10.0), (1, 1));
+    }
+
+    #[test]
+    fn trim_cuts_only_transparent_edges() {
+        // 6×5, transparent but for (1,2) and (4,3); the see-through pixels between them stay.
+        let mut rgba = vec![0; 6 * 5 * 4];
+        rgba[(2 * 6 + 1) * 4..][..4].copy_from_slice(&[10, 20, 30, 1]);
+        rgba[(3 * 6 + 4) * 4..][..4].copy_from_slice(&[40, 50, 60, 255]);
+        let t = trim(&Image::new(6, 5, rgba));
+        assert_eq!((t.width, t.height), (4, 2));
+        assert_eq!(t.rgba[..4], [10, 20, 30, 1]);
+        assert_eq!(t.rgba[(4 + 3) * 4..], [40, 50, 60, 255]);
+
+        let opaque = solid(4, 3);
+        assert!(Arc::ptr_eq(&trim(&opaque).rgba, &opaque.rgba));
+        let clear = Image::new(3, 3, vec![0; 36]);
+        assert_eq!(trim(&clear), clear);
     }
 
     #[test]

@@ -21,10 +21,19 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-image = "0.25.10"
+# Only the formats the app opens (spec 4.2).
+image = { version = "0.25.10", default-features = false, features = ["rayon", "jpeg", "png", "webp", "gif", "bmp", "tiff"] }
 fast_image_resize = "6.2.0"
 ts-rs = "12.0.1"
+moxcms = "0.9.3"
+zune-jpeg = "0.5.17"
+clipboard-rs = "0.3.6"
+tauri-plugin-dialog = "2"
 
+
+# Decoding and resizing are unusably slow without this in `tauri dev` and tests.
+[profile.dev.package."*"]
+opt-level = 3
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

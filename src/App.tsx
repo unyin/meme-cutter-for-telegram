@@ -1,21 +1,10 @@
-import { useEffect } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import type { OpenedImage } from "@/bindings/OpenedImage";
 import { CanvasView } from "@/editor/CanvasView";
+import { useImport } from "@/editor/import";
 import { Inspector, SuggestionBar, Toolbar } from "@/editor/Shell";
-import { useEditor } from "@/editor/store";
 
 export default function App() {
-  const openImage = useEditor((s) => s.openImage);
-  const setNotice = useEditor((s) => s.setNotice);
-
-  // Skeleton (TKT-17): open the hard-coded test image until Import (TKT-23) exists.
-  useEffect(() => {
-    invoke<OpenedImage>("open_dev_image")
-      .then(openImage)
-      .catch((e) => setNotice({ kind: "error", text: String(e) }));
-  }, [openImage, setNotice]);
+  useImport();
 
   return (
     <TooltipProvider>

@@ -1,9 +1,11 @@
 //! The one background worker that runs every Rust job (spec 13.5).
 //!
-//! It owns the Pipeline, so the cache needs no locks. Jobs wait in a single slot: a new job replaces
+//! It owns the Pipeline, so the cache needs no locks. Renders wait in a single slot: a new one replaces
 //! one that has not started yet, and the replaced job answers `SUPERSEDED`. So the UI never waits on
-//! stale work. A job that has started always finishes.
+//! stale work. Jobs that must not be lost (an import) wait in a queue of their own, which goes first.
+//! A job that has started always finishes.
 
+use std::collections::VecDeque;
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::thread;
 
@@ -17,7 +19,13 @@ struct Job {
     supersede: Box<dyn FnOnce() + Send>,
 }
 
-type Slot = Arc<(Mutex<Option<Job>>, Condvar)>;
+#[derive(Default)]
+struct Waiting {
+    kept: VecDeque<Job>,
+    latest: Option<Job>,
+}
+
+type Slot = Arc<(Mutex<Waiting>, Condvar)>;
 
 pub struct Worker {
     slot: Slot,
@@ -25,7 +33,7 @@ pub struct Worker {
 
 impl Worker {
     pub fn spawn() -> Self {
-        let slot: Slot = Arc::new((Mutex::new(None), Condvar::new()));
+        let slot: Slot = Arc::default();
         let theirs = Arc::clone(&slot);
         thread::Builder::new()
             .name("pixel-worker".into())
@@ -36,7 +44,8 @@ impl Worker {
                     let job = {
                         let mut pending = lock.lock().unwrap();
                         loop {
-                            match pending.take() {
+                            let next = pending.kept.pop_front().or_else(|| pending.latest.take());
+                            match next {
                                 Some(job) => break job,
                                 None => pending = ready.wait(pending).unwrap(),
                             }
@@ -49,23 +58,14 @@ impl Worker {
         Worker { slot }
     }
 
-    /// Queues `f`, replacing any job that has not started. The receiver gets `f`'s result or `SUPERSEDED`.
+    /// Queues `f`, replacing any `request` that has not started. The receiver gets `f`'s result or `SUPERSEDED`.
     pub fn request<T: Send + 'static>(
         &self,
         f: impl FnOnce(&mut Pipeline) -> Result<T, String> + Send + 'static,
     ) -> mpsc::Receiver<Result<T, String>> {
-        let (tx, rx) = mpsc::channel();
-        let tx_superseded = tx.clone();
-        let job = Job {
-            run: Box::new(move |p| {
-                let _ = tx.send(f(p));
-            }),
-            supersede: Box::new(move || {
-                let _ = tx_superseded.send(Err(SUPERSEDED.into()));
-            }),
-        };
+        let (job, rx) = job(f);
         let (lock, ready) = &*self.slot;
-        let replaced = lock.lock().unwrap().replace(job);
+        let replaced = lock.lock().unwrap().latest.replace(job);
         ready.notify_one();
         if let Some(old) = replaced {
             (old.supersede)();
@@ -73,16 +73,36 @@ impl Worker {
         rx
     }
 
-    /// `request`, awaited without blocking the async runtime.
-    pub async fn run<T: Send + 'static>(
+    /// Queues `f` ahead of any waiting `request`. It always runs.
+    pub fn request_kept<T: Send + 'static>(
         &self,
         f: impl FnOnce(&mut Pipeline) -> Result<T, String> + Send + 'static,
-    ) -> Result<T, String> {
-        let rx = self.request(f);
-        tauri::async_runtime::spawn_blocking(move || rx.recv().map_err(|e| e.to_string())?)
-            .await
-            .map_err(|e| e.to_string())?
+    ) -> mpsc::Receiver<Result<T, String>> {
+        let (job, rx) = job(f);
+        let (lock, ready) = &*self.slot;
+        lock.lock().unwrap().kept.push_back(job);
+        ready.notify_one();
+        rx
     }
+}
+
+/// Waits for a job's answer without blocking the async runtime.
+pub async fn answer<T: Send + 'static>(rx: mpsc::Receiver<Result<T, String>>) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || rx.recv().map_err(|e| e.to_string())?).await.map_err(|e| e.to_string())?
+}
+
+fn job<T: Send + 'static>(f: impl FnOnce(&mut Pipeline) -> Result<T, String> + Send + 'static) -> (Job, mpsc::Receiver<Result<T, String>>) {
+    let (tx, rx) = mpsc::channel();
+    let tx_superseded = tx.clone();
+    let job = Job {
+        run: Box::new(move |p| {
+            let _ = tx.send(f(p));
+        }),
+        supersede: Box::new(move || {
+            let _ = tx_superseded.send(Err(SUPERSEDED.into()));
+        }),
+    };
+    (job, rx)
 }
 
 #[cfg(test)]
@@ -115,5 +135,36 @@ mod tests {
         assert_eq!(busy.recv().unwrap(), Ok("busy"));
         assert_eq!(stale.recv_timeout(Duration::from_secs(5)).unwrap(), Err(SUPERSEDED.to_string()));
         assert_eq!(latest.recv_timeout(Duration::from_secs(5)).unwrap(), Ok("latest"));
+    }
+
+    #[test]
+    fn a_kept_job_is_never_replaced_and_goes_first() {
+        let w = Worker::spawn();
+        let started = Arc::new(Barrier::new(2));
+        let release = Arc::new(Barrier::new(2));
+        let (s, r) = (Arc::clone(&started), Arc::clone(&release));
+        let busy = w.request(move |_| {
+            s.wait();
+            r.wait();
+            Ok(())
+        });
+        started.wait();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let log = |name: &'static str| {
+            let order = Arc::clone(&order);
+            move |_: &mut Pipeline| {
+                order.lock().unwrap().push(name);
+                Ok(())
+            }
+        };
+        let render = w.request(log("render"));
+        let import = w.request_kept(log("import"));
+        let newer = w.request(log("newer render"));
+        release.wait();
+        busy.recv().unwrap().unwrap();
+        assert_eq!(import.recv_timeout(Duration::from_secs(5)).unwrap(), Ok(()));
+        assert_eq!(newer.recv_timeout(Duration::from_secs(5)).unwrap(), Ok(()));
+        assert_eq!(render.recv().unwrap(), Err(SUPERSEDED.to_string()));
+        assert_eq!(*order.lock().unwrap(), ["import", "newer render"]);
     }
 }

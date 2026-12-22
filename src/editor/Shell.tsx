@@ -1,24 +1,20 @@
 // Layout A shell (spec 5): top toolbar, bottom Suggestion bar with the notice strip, right inspector.
 // Every element that updates has a fixed size; only its contents change.
-import { Redo2, Undo2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Redo2, Undo2, X } from "lucide-react";
 import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { Slider } from "@/components/ui/slider";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import type { Output } from "@/bindings/Output";
 import { INSPECTOR_WIDTH } from "./CanvasView";
 import { useEditor } from "./store";
 
-const CANVAS_FOR: Record<Output, { width: number; height: number }> = {
-  sticker: { width: 512, height: 512 },
-  packIcon: { width: 100, height: 100 },
-};
-
 export function Toolbar() {
   const fileName = useEditor((s) => s.image?.fileName ?? "");
   const output = useEditor((s) => s.recipe?.output);
-  const commit = useEditor((s) => s.commit);
+  const setOutput = useEditor((s) => s.setOutput);
   const canUndo = useStore(useEditor.temporal, (t) => t.pastStates.length > 0);
   const canRedo = useStore(useEditor.temporal, (t) => t.futureStates.length > 0);
   const { undo, redo } = useEditor.temporal.getState();
@@ -35,11 +31,12 @@ export function Toolbar() {
         variant="outline"
         size="sm"
         spacing={0}
+        disabled={!output}
         value={output ? [output] : []}
         onValueChange={(v) => {
           const next = v[0] as Output | undefined;
           // Picking the active option again would deselect it; ignore that so one is always on.
-          if (next && next !== output) commit((r) => ({ ...r, output: next, canvas: CANVAS_FOR[next] }));
+          if (next) setOutput(next);
         }}
       >
         <ToggleGroupItem value="sticker" className="w-24">Sticker</ToggleGroupItem>
@@ -65,7 +62,49 @@ export function Toolbar() {
   );
 }
 
-const SECTIONS = ["Frame", "Canvas", "Size", "Enhance", "Position", "Tools"];
+/** Same height for every image; a still image shows the controls greyed out (spec 4.4). */
+function FrameSection() {
+  const count = useEditor((s) => s.image?.frameCount ?? 1);
+  const frame = useEditor((s) => s.draftFrame ?? s.recipe?.frame ?? 0);
+  const previewFrame = useEditor((s) => s.previewFrame);
+  const setFrame = useEditor((s) => s.setFrame);
+  const animated = count > 1;
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <Button variant="outline" size="icon-sm" aria-label="Previous frame" disabled={frame === 0} onClick={() => setFrame(frame - 1)}>
+          <ChevronLeft />
+        </Button>
+        <Slider
+          aria-label="Frame"
+          className="flex-1"
+          min={0}
+          max={Math.max(count - 1, 1)}
+          value={[frame]}
+          disabled={!animated}
+          onValueChange={(v) => previewFrame(Array.isArray(v) ? v[0] : v)}
+          onValueCommitted={(v) => setFrame(Array.isArray(v) ? v[0] : v)}
+        />
+        <Button variant="outline" size="icon-sm" aria-label="Next frame" disabled={frame >= count - 1} onClick={() => setFrame(frame + 1)}>
+          <ChevronRight />
+        </Button>
+        <span className={cn("w-20 text-right text-sm whitespace-nowrap tabular-nums", !animated && "text-muted-foreground")}>
+          {frame + 1} of {count}
+        </span>
+      </div>
+      <p className={cn("text-xs text-muted-foreground", !animated && "invisible")}>Saves as a still image</p>
+    </>
+  );
+}
+
+const SECTIONS = [
+  { title: "Frame", Content: FrameSection },
+  { title: "Canvas" },
+  { title: "Size" },
+  { title: "Enhance" },
+  { title: "Position" },
+  { title: "Tools" },
+];
 
 /**
  * Fixed width, laid over the right of the Canvas area so the Canvas never moves (spec 5.2, 5.4).
@@ -79,11 +118,12 @@ export function Inspector() {
       className={cn("absolute inset-y-0 right-0 flex flex-col overflow-y-auto border-l bg-card", !open && "invisible")}
       aria-hidden={!open}
     >
-      {SECTIONS.map((title, i) => (
+      {SECTIONS.map(({ title, Content }, i) => (
         <div key={title}>
           {i > 0 && <Separator />}
           <section className="flex min-h-16 flex-col gap-3 px-4 py-4">
             <h3 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{title}</h3>
+            {Content && <Content />}
           </section>
         </div>
       ))}
@@ -99,7 +139,7 @@ function NoticeStrip() {
     <div className="flex h-8 min-w-0 flex-1 items-center gap-2 text-sm" role="status">
       {notice && (
         <>
-          <span className={cn("truncate", notice.kind === "error" ? "text-destructive" : "text-muted-foreground")}>{notice.text}</span>
+          <span title={notice.text} className={cn("truncate", notice.kind === "error" ? "text-destructive" : "text-muted-foreground")}>{notice.text}</span>
           {notice.kind === "note" && (
             <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={() => setNotice(null)}>
               <X />

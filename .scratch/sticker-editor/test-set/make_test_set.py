@@ -2,8 +2,10 @@
 # dependencies = ["pillow"]
 # ///
 """Derive the technical edge cases for TKT-6 from four real memes."""
-import io
+import hashlib
+import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 from PIL import Image, ImageCms, ImageDraw
@@ -55,6 +57,23 @@ p3 = ImageCms.getOpenProfile("/System/Library/ColorSync/Profiles/Display P3.icc"
 p3_img = ImageCms.profileToProfile(busy, srgb, p3, outputMode="RGB")
 p3_img.save(out / "display-p3.png", icc_profile=p3.tobytes())
 busy.convert("CMYK").save(out / "cmyk.jpg", quality=90)
+
+# CMYK with an embedded profile: colord's FOGRA39L ("free of known copyright restrictions"), from Debian's package
+DEB = "https://snapshot.debian.org/archive/debian/20261201T000000Z/pool/main/c/colord/colord-data_1.4.8-3_all.deb"
+DEB_SHA256 = "6c5bfe4fd01ac21f5a8d035015a782a0973b85947ff220ae7cb4a3f5c523765c"
+fogra = d / "profiles" / "FOGRA39L_coated.icc"
+if not fogra.exists():
+    fogra.parent.mkdir(exist_ok=True)
+    deb = urllib.request.urlopen(DEB).read()
+    if hashlib.sha256(deb).hexdigest() != DEB_SHA256:
+        sys.exit("colord-data download does not match its checksum")
+    # macOS's tar (bsdtar) reads .deb files and the archive inside them
+    data = subprocess.run(["tar", "-xOf", "-", "data.tar.*"], input=deb, stdout=subprocess.PIPE, check=True).stdout
+    icc = subprocess.run(["tar", "-xOf", "-", "*/FOGRA39L_coated.icc"], input=data, stdout=subprocess.PIPE, check=True).stdout
+    fogra.write_bytes(icc)
+cmyk_profile = ImageCms.getOpenProfile(str(fogra))
+profiled = ImageCms.profileToProfile(busy, srgb, cmyk_profile, outputMode="CMYK")
+profiled.save(out / "cmyk-fogra39.jpg", quality=95, icc_profile=cmyk_profile.tobytes())
 
 # Animated: 6 frames panning across the tweet meme
 frames = [tweet.crop((0, 300 + i * 40, 1080, 300 + i * 40 + 560)).resize((540, 280)) for i in range(6)]

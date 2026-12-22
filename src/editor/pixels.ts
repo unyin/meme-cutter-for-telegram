@@ -22,13 +22,13 @@ export function bitmapFromReply(reply: ArrayBuffer): HTMLCanvasElement {
 let latest = 0;
 
 /**
- * Renders the Recipe in Rust. Resolves with the bitmap, or with `null` when a newer render was asked
+ * Renders the Recipe in Rust, for the image it belongs to. Resolves with the bitmap, or with `null` when a newer render was asked
  * for meanwhile (the worker drops stale jobs, and a reply that arrives late is ignored here too).
  */
-export async function renderRecipe(recipe: Recipe): Promise<HTMLCanvasElement | null> {
+export async function renderRecipe(imageId: number, recipe: Recipe): Promise<HTMLCanvasElement | null> {
   const ticket = ++latest;
   try {
-    const reply = await invoke<ArrayBuffer>("render", { recipe });
+    const reply = await invoke<ArrayBuffer>("render", { imageId, recipe });
     return ticket === latest ? bitmapFromReply(reply) : null;
   } catch (e) {
     if (e === SUPERSEDED) return null;

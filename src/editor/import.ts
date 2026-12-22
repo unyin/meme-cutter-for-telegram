@@ -1,0 +1,104 @@
+// Every way an image gets in (spec 4.1): drop, Open…, paste. All of them end in `replaceImage`, which asks
+// 'Discard changes?' first and leaves the open image alone when anything fails.
+import { useEffect } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { confirm, open } from "@tauri-apps/plugin-dialog";
+import type { ClipboardContents } from "@/bindings/ClipboardContents";
+import type { OpenedImage } from "@/bindings/OpenedImage";
+import { hasEdits, useEditor } from "./store";
+
+const EXTENSIONS = ["jpg", "jpeg", "jfif", "jpe", "png", "webp", "gif", "bmp", "tif", "tiff"];
+
+let busy = false;
+
+/** Runs one import at a time; whatever arrives while one is under way (or its dialog is open) is ignored. */
+async function oneAtATime(run: () => Promise<void>) {
+  if (busy) return;
+  busy = true;
+  try {
+    await run();
+  } catch (e) {
+    useEditor.getState().setNotice({ kind: "error", text: String(e) });
+  } finally {
+    busy = false;
+  }
+}
+
+async function replaceImage(load: () => Promise<OpenedImage>, notes: string[] = []) {
+  if (hasEdits(useEditor.getState())) {
+    const discard = await confirm("Your edits to the current image will be lost.", {
+      title: "Discard changes?",
+      kind: "warning",
+      okLabel: "Discard",
+      cancelLabel: "Cancel",
+    });
+    if (!discard) return;
+  }
+  const image = await load();
+  const { openImage, setNotice } = useEditor.getState();
+  openImage(image);
+  const text = [...notes, ...image.notes].join(" · ");
+  setNotice(text ? { kind: "note", text } : null);
+}
+
+function openFirst(paths: string[]) {
+  const notes = paths.length > 1 ? [`Opened 1 of ${paths.length}`] : [];
+  return replaceImage(() => invoke<OpenedImage>("open_file", { path: paths[0] }), notes);
+}
+
+export const dropFiles = (paths: string[]) => oneAtATime(async () => {
+  if (paths.length > 0) await openFirst(paths);
+});
+
+export const openWithDialog = () => oneAtATime(async () => {
+  const path = await open({ multiple: false, directory: false, filters: [{ name: "Images", extensions: EXTENSIONS }] });
+  if (path) await openFirst([path]);
+});
+
+export const pasteImage = () => oneAtATime(async () => {
+  const found = await invoke<ClipboardContents>("clipboard_contents");
+  switch (found.kind) {
+    case "files":
+      return openFirst(found.paths);
+    case "image":
+      return replaceImage(() => invoke<OpenedImage>("open_clipboard_image"));
+    case "text":
+      return useEditor.getState().setNotice({ kind: "note", text: "Clipboard holds text, not an image" });
+    case "nothing":
+      return useEditor.getState().setNotice({ kind: "note", text: "Clipboard has no image" });
+  }
+});
+
+const isTextBox = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.isContentEditable || target.matches("input:not([type=range]), textarea"));
+
+/** Listens for drops, Cmd+O (from the menu) and Cmd+V for as long as the app runs. */
+export function useImport() {
+  useEffect(() => {
+    // Cmd+V and Edit › Paste both arrive as a paste event. In a text box it stays a normal text paste.
+    const onPaste = (e: ClipboardEvent) => {
+      if (isTextBox(e.target)) return;
+      e.preventDefault();
+      void pasteImage();
+    };
+    // WebKit enables Edit › Paste outside a text box only when the page claims it here.
+    const onBeforePaste = (e: Event) => {
+      if (!isTextBox(e.target)) e.preventDefault();
+    };
+    document.addEventListener("paste", onPaste);
+    document.addEventListener("beforepaste", onBeforePaste);
+    const unlisten = [
+      listen("menu-open", () => void openWithDialog()),
+      getCurrentWebview().onDragDropEvent(({ payload }) => {
+        if (payload.type === "drop") void dropFiles(payload.paths);
+      }),
+    ];
+    return () => {
+      document.removeEventListener("paste", onPaste);
+      document.removeEventListener("beforepaste", onBeforePaste);
+      unlisten.forEach((p) => void p.then((stop) => stop()));
+    };
+  }, []);
+}

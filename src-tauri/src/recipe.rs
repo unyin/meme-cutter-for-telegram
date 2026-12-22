@@ -104,7 +104,7 @@ pub struct Placement {
 }
 
 impl Recipe {
-    /// The untouched Source Image on a 512×512 Sticker Canvas at 100%, top-left. Import replaces this with the Suggestion.
+    /// No edits: the Source Image on a 512×512 Sticker Canvas at 100%, top-left. The Suggestion builds on it.
     pub fn untouched() -> Self {
         Recipe {
             output: Output::Sticker,

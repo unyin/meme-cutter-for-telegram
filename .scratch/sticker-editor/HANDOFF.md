@@ -1,21 +1,24 @@
 # Handoff: Meme Cutter build
 
-Last session: 2026-12-21. The probe (TKT-13) and the app skeleton (TKT-17) are completed; Import (TKT-23) is next and not started. The same day added two repo skills in `.claude/skills/`: `session-start` and `session-end`. No app code changed with them.
+Last session: 2026-12-22. The probe (TKT-13) and the app skeleton (TKT-17) are completed. Import (TKT-23) is built and its subtasks are completed; the ticket stays in progress until the user has tried the native parts by hand (real drop, Cmd+O picker, Cmd+V, the 'Discard changes?' dialog).
 
 ## Start the next session here
 
-1. Run the `session-start` skill: it handles the board, checks these notes against git and Trekker, and briefs the user on the next ticket. It has not had a full run yet, so fix the skill if a step doesn't fit.
-2. `trekker ready`: pick the ticket the user names, else the lowest id. Right now only **TKT-23** (Import) is unblocked. Completed 2026-12-21: TKT-13 (8×/16× stay as two Apple passes, divide once after both; spec 6.8) and TKT-17 (Skeleton).
+1. Run the `session-start` skill: it handles the board, checks these notes against git and Trekker, and briefs the user on the next ticket.
+2. `trekker ready`: pick the ticket the user names, else the lowest id. **TKT-29** (Editor) unblocks once TKT-23 is marked completed. Completed 2026-12-21: TKT-13 (8×/16× stay as two Apple passes, divide once after both; spec 6.8) and TKT-17 (Skeleton).
 3. `trekker task update TKT-n -s in_progress`, then read the ticket (`trekker task show`, `trekker subtask list`, `trekker comment list`) and the spec sections it names.
 
 ## The app (from TKT-17)
 
 - Run: `bun install`, then `bun tauri dev`. Tests: `bun run test` (bun tests in `src/`, then `cargo test`). After changing a Rust type with `#[ts(export)]`: `bun run bindings` (writes `src/bindings/`, committed).
-- Rust (`src-tauri/src/`): `recipe.rs` (the Recipe, ts-rs), `pipeline.rs` (stage order + per-stage cache; Orientation, Crop, Enhance, Remove background, Trim are pass-throughs marked with their ticket), `worker.rs` (one worker, single latest-request slot), `lib.rs` (commands `open_dev_image`, `render`).
-- Webview (`src/editor/`): `store.ts` (zustand + zundo, only the Recipe is history), `pixels.ts` (RGBA reply → canvas), `CanvasView.tsx` (Konva), `Shell.tsx` (toolbar, inspector, Suggestion bar, notice strip).
-- `open_dev_image` loads the hard-coded test-set file `derived/transparent-edges.png` with a stand-in Fit; TKT-23 replaces it with Import and the Suggestion.
+- Rust, import (`src-tauri/src/`): `import.rs` (bytes → upright sRGB frames + notes), `clipboard.rs` (what Cmd+V finds), `suggestion.rs` (the Suggestion for each output), `lib.rs` (commands `open_file`, `clipboard_contents`, `open_clipboard_image`, `render`; the File › Open… menu item).
+- Rust, core: `recipe.rs` (the Recipe, ts-rs), `pipeline.rs` (stage order + per-stage cache; Orientation, Crop, Enhance, Remove background are pass-throughs marked with their ticket), `worker.rs` (one worker: `request` is the latest-only slot for renders, `request_kept` is for jobs that must not be dropped, such as imports and later saves).
+- Webview (`src/editor/`): `import.ts` (drop, Open…, paste, 'Discard changes?'), `store.ts` (zustand + zundo, only the Recipe is history; `hasEdits` = the Recipe is not one of the two Suggestions), `pixels.ts` (RGBA reply → canvas), `CanvasView.tsx` (Konva), `Shell.tsx` (toolbar, inspector, Suggestion bar, notice strip).
+- `render` names the image id it is for, so a late render can never draw the wrong image. `CanvasView` keeps the old bitmap with the Recipe it was made for until the new pixels arrive.
+- Manual still only opens the inspector (same as Adjust). Its reset to the untouched image (100%, centred on 512×512 or 100×100, as in the prototype) is TKT-29.
+- **Open question for the user**: a Pack Icon Suggestion for any image over 1000 px needs a Scale under 10% (1080 px → 9.26%), but spec 6.2 sets the range to 10–100%. The Suggestion ignores the lower limit; the Size slider (TKT-31) needs an answer.
 - The inspector is hidden only while the Suggestion is shown (store `phase`), with no close control; Revert to Suggestion hides it again (user decisions, spec 5.4). The phase rides in zundo history but only Recipe changes record a step. It lies over the right of the Canvas area; the Canvas is always centred in the part left of it, so nothing moves (checked by pixel-diffing screenshots: 0 changed pixels outside the inspector).
-- Screenshots of the dev window: `screencapture -x -o -l <window id>` (find the id with CGWindowListCopyWindowInfo). Scripted clicks need Accessibility permission, which the user has not given; don't ask for it.
+- Checking the running app: `screencapture` may lack Screen Recording permission, and scripted clicks need Accessibility permission, which the user has not given; don't ask for it. In TKT-23 a temporary command-file thread in `lib.rs` worked (emit `tauri://drag-drop`, `eval` JS, WKWebView `takeSnapshot`). Never script key events, focus or the clipboard: the user is often typing in another app.
 
 ## Where things are
 
@@ -26,7 +29,7 @@ Last session: 2026-12-21. The probe (TKT-13) and the app skeleton (TKT-17) are c
   |---|---|---|
   | TKT-13 | Probe: chained Enhance passes (completed) | none |
   | TKT-17 | Skeleton: Tauri app, Recipe, worker, RGBA preview (completed) | none |
-  | TKT-23 | Import | TKT-17 |
+  | TKT-23 | Import (built, waiting for the user's hand check) | TKT-17 |
   | TKT-29 | Editor | TKT-23 |
   | TKT-36 | Save | TKT-29 |
   | TKT-41 | macOS tools | TKT-29, TKT-13 |
@@ -69,6 +72,6 @@ The global `decision-round` skill (in `~/.claude/skills/`, not in this repo) hol
 
 - `.scratch/sticker-editor/spec.md` (the build spec), `GLOSSARY.md`, `LIBRARIES.md`, `docs/agents/issue-tracker.md`.
 - `.scratch/sticker-editor/research/`: cited notes behind the decisions; `tkt-8-probe/` is the Swift probe (TKT-13 added its `chain` command; outputs and viewer in `test-set/tkt13-output/`, gitignored); `tkt-11-facts.md` has the encoder benchmarks.
-- `.scratch/sticker-editor/test-set/`: 4 real memes plus 12 derived edge cases (images gitignored, local to this Mac). `README.md` maps each file to its case; `make_test_set.py` rebuilds `derived/` (TKT-23 adds a profiled CMYK case).
+- `.scratch/sticker-editor/test-set/`: 4 real memes plus 13 derived edge cases (images gitignored, local to this Mac). `README.md` maps each file to its case; `make_test_set.py` rebuilds `derived/`.
 - `.scratch/sticker-editor/bot-test/`: the files from the live @stickers test (TKT-7).
 - Prototype: `git switch prototype/tkt-9-editor`, then `cd .scratch/sticker-editor/prototype-editor && bun install && bun dev`, open http://localhost:5199/?variant=A.

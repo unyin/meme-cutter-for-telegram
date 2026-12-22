@@ -29,7 +29,8 @@ uv run make_test_set.py .
 | `white-border.jpg` | JPG with a 150px white border: Trim |
 | `cartoon.jfif` | JPEG with a `.jfif` extension |
 | `exif-orientation-6.jpg` | Pixels stored sideways with EXIF Orientation 6 (phone photo); must display upright |
-| `cmyk.jpg` | CMYK JPEG |
+| `cmyk.jpg` | CMYK JPEG with no profile |
+| `cmyk-fogra39.jpg` | CMYK JPEG with an embedded profile (colord's FOGRA39L, downloaded from Debian's `colord-data` into `profiles/`) |
 | `display-p3.png` | Pixels converted to Display P3 with the P3 ICC profile embedded |
 | `animated.gif` | Animated GIF, 6 frames |
 | `animated.webp` | Animated WebP, 6 frames |
@@ -37,4 +38,3 @@ uv run make_test_set.py .
 ## Gaps
 
 - The EXIF case is synthetic (a real meme rotated, tag added), not a real phone photo.
-- The CMYK JPEG has no embedded ICC profile, so it tests the fallback path only.
