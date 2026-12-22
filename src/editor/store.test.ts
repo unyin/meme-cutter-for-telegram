@@ -83,13 +83,19 @@ test("switching the output shows its Suggestion, but keeps the edits once there 
   ed.openImage(image);
   ed.setOutput("packIcon");
   expect(useEditor.getState().recipe).toBe(packIcon);
-  ed.openImage(image); // the next image opens for the output in use
-  expect(useEditor.getState().recipe).toBe(packIcon);
   ed.startEditing();
   ed.setFrame(3);
   ed.setOutput("sticker");
   expect(useEditor.getState().recipe).toEqual({ ...packIcon, frame: 3, output: "sticker", canvas: { width: 512, height: 512 } });
   ed.revertToSuggestion();
+  expect(useEditor.getState().recipe).toBe(sticker);
+});
+
+test("a new image always opens as a Sticker, even after a Pack Icon", () => {
+  const ed = useEditor.getState();
+  ed.openImage(image);
+  ed.setOutput("packIcon");
+  ed.openImage({ ...image, id: 2 });
   expect(useEditor.getState().recipe).toBe(sticker);
 });
 

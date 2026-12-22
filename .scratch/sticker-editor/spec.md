@@ -34,7 +34,7 @@ Tested against the live @stickers bot. [TKT-1, TKT-7]
 ## 3. Flow
 
 1. The user brings in a Source Image (section 4).
-2. The app shows the **Suggestion** at once. [TKT-1]
+2. The app shows the **Suggestion** at once. [TKT-1] A new image always opens as a **Sticker**, even if the last one was a Pack Icon: a pack has one icon and up to 120 stickers. [TKT-23, user]
    - Sticker: Trim. The Canvas's longest side is 512 and the other side follows the content's proportions. The content is drawn at the largest size up to 100% Scale that fits, centred.
    - Pack Icon: Trim, then the content is drawn at the largest size up to 100% Scale that fits inside 100×100, centred.
    - **On Macs where Enhance is available**, when the trimmed image is smaller than the target (longest side under 512, or under 100 for a Pack Icon), the Suggestion also turns Enhance on at the suggested factor and Fits the result (section 6.8). Opening such an image waits for Enhance (about 0.1–0.3 s; up to 2.7 s on the first-ever run). So the Suggestion can differ between a Mac and other systems. [TKT-12]

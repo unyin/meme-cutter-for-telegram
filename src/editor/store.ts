@@ -23,7 +23,7 @@ type EditorState = {
   notice: Notice | null;
   /** The frame shown while the Frame slider is dragged; releasing it commits (one undo step). */
   draftFrame: number | null;
-  /** A new image: its Suggestion for the output in use, history cleared (spec 8: one history per image). */
+  /** A new image: always its Sticker Suggestion (spec 3), history cleared (spec 8: one history per image). */
   openImage: (image: OpenedImage) => void;
   /** One committed change = one undo step. */
   commit: (change: (r: Recipe) => Recipe) => void;
@@ -53,7 +53,7 @@ export const useEditor = create<EditorState>()(
       notice: null,
       draftFrame: null,
       openImage: (image) => {
-        set((s) => ({ image, recipe: image.suggestions[s.recipe?.output ?? "sticker"], phase: "suggestion", draftFrame: null }));
+        set({ image, recipe: image.suggestions.sticker, phase: "suggestion", draftFrame: null });
         useEditor.temporal.getState().clear();
       },
       commit: (change) => set((s) => (s.recipe ? { recipe: change(s.recipe) } : {})),
