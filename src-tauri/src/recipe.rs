@@ -96,7 +96,7 @@ pub struct CanvasSize {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Placement {
-    /// 10–100, stored exactly (spec 6.2).
+    /// 1–100, stored exactly (spec 6.2).
     pub scale_percent: f64,
     /// Top-left of the drawn content in whole Canvas pixels; may be negative (content past the edge).
     pub x: i32,

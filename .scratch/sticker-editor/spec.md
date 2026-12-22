@@ -41,8 +41,9 @@ Tested against the live @stickers bot. [TKT-1, TKT-7]
    - Remove background is never part of the Suggestion.
 3. The bottom **Suggestion bar** offers **Manual / Adjust / Confirm**. [TKT-1, TKT-9]
    - Confirm opens the Save dialog with the Suggestion as it is.
-   - Adjust opens the inspector, starting from the Suggestion.
+   - Adjust starts from the Suggestion and opens the inspector.
    - Manual resets to the untouched Source Image and opens the inspector.
+   - Both work the same way while editing: they throw the edits away and start again, with the inspector left open (one undo step). [TKT-29, user]
 4. **Revert to Suggestion** in the toolbar throws away edits and goes back to the Suggestion (one undo step). [TKT-9, TKT-10]
 5. Save (section 9).
 
@@ -152,7 +153,7 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 
 ### 6.2 Size (Scale) [TKT-1, TKT-9, TKT-11]
 
-- Scale is a percentage of the image's own pixel size (after Enhance, of the enhanced image); **range 10–100%**, the same for every image. Stored exactly, shown with 2 decimals, can be typed. [TKT-12; TKT-1 had 10–1000%]
+- Scale is a percentage of the image's own pixel size (after Enhance, of the enhanced image); **range 1–100%**, the same for every image, so that every image fits a Pack Icon. Stored exactly, shown with 2 decimals, can be typed. [TKT-29, user; TKT-12 had 10–100%, TKT-1 10–1000%]
 - **No plain enlarging**: content is never drawn larger than its own pixels. The only way to enlarge is Enhance (6.8). Where Enhance is unavailable (Windows, Linux, macOS before 26), a small image stays at its own size inside the Canvas, with transparent space around it. That is still a valid Sticker. Windows and Linux developers can add their own upscaler through the helper contract (section 14).
 - The drawn width and height are whole pixels.
 - **Fit**: largest size up to 100% with nothing hanging off the Canvas. **Fill**: covers the Canvas with overflow hanging off, but never past 100%, so a small image may not cover it.
@@ -253,7 +254,7 @@ Several at once share the line, joined with ' · '.
 
 - zustand holds the Recipe; zundo keeps its history. Cmd+Z / Shift+Cmd+Z, plus the toolbar buttons.
 - One history per image, capped at 100 steps, cleared when a new image opens.
-- One step per committed change: drag end, Enter commit, tool apply, turn/flip, Canvas change, frame change, Manual, Revert to Suggestion.
+- One step per committed change: drag end, Enter commit, tool apply, turn/flip, Canvas change, frame change, Manual, Adjust while editing, Revert to Suggestion.
 - **Arrow nudges merge** with zundo `pause()`/`resume()`: the first nudge records a normal step, then history pauses; it resumes after 0.5 s without a nudge. Any other action (undo included) resumes first, so only nudges ever merge. (A debounced `handleSet` was rejected: it swallows other changes made within 0.5 s and stores the wrong past state, zundo issue #132.)
 - Not undo steps: the Keep text checkbox, view zoom and pan.
 

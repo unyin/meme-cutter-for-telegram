@@ -14,7 +14,7 @@
 
 **Orientation**: Which way round the Source Image is: one of four 90° turns, each optionally mirrored (eight states in all, the same set an EXIF orientation tag describes). The EXIF tag is applied on import; Rotate left/right and Flip horizontal/vertical change it afterwards. Orientation applies before everything else, so Crop turns with the image and Placement keeps its centre. _Avoid_: free rotation (any angle; that is in the V2 Parking Lot).
 
-**Scale**: How large the content is drawn on the Canvas, as a percentage of the image's own pixel size (after Enhance, the enhanced image's). It runs from 10% to 100%: content is never drawn larger than its own pixels, so only Enhance enlarges. 100% means one image pixel per Canvas pixel, whatever the Canvas size.
+**Scale**: How large the content is drawn on the Canvas, as a percentage of the image's own pixel size (after Enhance, the enhanced image's). It runs from 1% to 100%: content is never drawn larger than its own pixels, so only Enhance enlarges. 100% means one image pixel per Canvas pixel, whatever the Canvas size.
 
 **Placement**: Where the content sits on the Canvas (its Scale plus its position). Position is always in whole pixels.
 
@@ -30,7 +30,7 @@
 
 **Confirm**: Accepting the Suggestion as it is.
 
-**Adjust**: Starting from the Suggestion and changing it by hand.
+**Adjust**: Starting from the Suggestion and changing it by hand. Used while editing, it starts again from the Suggestion.
 
 **Manual**: Throwing the Suggestion away and starting again by hand from the untouched Source Image.
 

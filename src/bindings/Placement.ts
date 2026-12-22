@@ -5,7 +5,7 @@
  */
 export type Placement = { 
 /**
- * 10–100, stored exactly (spec 6.2).
+ * 1–100, stored exactly (spec 6.2).
  */
 scalePercent: number, 
 /**

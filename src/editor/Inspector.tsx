@@ -1,7 +1,7 @@
 // The inspector (spec 5.4): one section per part of the Recipe. Nothing in it appears or disappears; what
 // doesn't apply is disabled, so the layout is the same for every image.
 import type { ReactNode } from "react";
-import { ChevronLeft, ChevronRight, FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw } from "lucide-react";
+import { CaretsToAxisDashedHorizontal, CaretsToAxisDashedVertical, ChevronLeft, ChevronRight, RotateCcw, RotateCw } from "lucide-react";
 import type { OpenedImage } from "@/bindings/OpenedImage";
 import type { Recipe } from "@/bindings/Recipe";
 import { Button } from "@/components/ui/button";
@@ -208,8 +208,9 @@ function PositionSection({ image, recipe }: SectionProps) {
 const TURNS: { how: Turn; label: string; Icon: typeof RotateCw }[] = [
   { how: "left", label: "Rotate left", Icon: RotateCcw },
   { how: "right", label: "Rotate right", Icon: RotateCw },
-  { how: "flipHorizontal", label: "Flip horizontal", Icon: FlipHorizontal2 },
-  { how: "flipVertical", label: "Flip vertical", Icon: FlipVertical2 },
+  // The icons are named after their dashed line, which is the mirror: a left-right flip has a vertical one.
+  { how: "flipHorizontal", label: "Flip horizontal", Icon: CaretsToAxisDashedVertical },
+  { how: "flipVertical", label: "Flip vertical", Icon: CaretsToAxisDashedHorizontal },
 ];
 
 /** Why Trim can't do anything, or what it does (spec 6.5). */

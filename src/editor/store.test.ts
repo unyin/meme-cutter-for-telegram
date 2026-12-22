@@ -189,6 +189,19 @@ test("the history holds 100 steps", () => {
   expect(steps()).toBe(100);
 });
 
+test("Adjust after Manual or edits goes back to the Suggestion with the inspector open, in one undo step", () => {
+  const ed = useEditor.getState();
+  ed.openImage(image);
+  ed.manual();
+  const manual = useEditor.getState().recipe;
+  ed.adjust();
+  expect(useEditor.getState().recipe).toEqual(image.suggestions.sticker);
+  expect(useEditor.getState().phase).toBe("editing");
+  ed.undo();
+  expect(useEditor.getState().recipe).toEqual(manual);
+  expect(useEditor.getState().phase).toBe("editing");
+});
+
 test("Manual starts from the untouched image at 100%, centred; undoing it brings the Suggestion back", () => {
   const ed = now();
   ed.openImage({ ...image, suggestions: { sticker: { ...sticker, trim: true, canvas: { width: 512, height: 300 } }, packIcon } });

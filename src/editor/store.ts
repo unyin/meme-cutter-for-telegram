@@ -53,7 +53,7 @@ type EditorState = {
   nudge: (dx: number, dy: number) => void;
   undo: () => void;
   redo: () => void;
-  /** Keeps the Suggestion and opens the inspector, which stays open. */
+  /** Starts from the Suggestion with the inspector open; while editing, that throws the edits away. One undo step. */
   adjust: () => void;
   /** Starts again from the untouched Source Image. One undo step. */
   manual: () => void;
@@ -182,7 +182,10 @@ export const useEditor = create<EditorState>()(
         },
         undo: () => step("undo"),
         redo: () => step("redo"),
-        adjust: () => set({ phase: "editing" }),
+        adjust: () => {
+          const { image, recipe } = get();
+          if (image && recipe) settle(image.suggestions[recipe.output], "editing");
+        },
         manual: () => {
           const { image, recipe } = get();
           if (image && recipe) settle(untouched(image, recipe), "editing");
