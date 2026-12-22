@@ -1,11 +1,14 @@
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { CanvasView } from "@/editor/CanvasView";
+import { useCommands } from "@/editor/commands";
 import { useImport } from "@/editor/import";
-import { Inspector, SuggestionBar, Toolbar } from "@/editor/Shell";
+import { Inspector } from "@/editor/Inspector";
+import { SuggestionBar, Toolbar } from "@/editor/Shell";
 import { useEditor } from "@/editor/store";
 
 export default function App() {
   useImport();
+  useCommands();
   const loading = useEditor((s) => s.loading);
 
   return (

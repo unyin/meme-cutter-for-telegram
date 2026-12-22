@@ -1,24 +1,27 @@
 # Handoff: Meme Cutter build
 
-Last session: 2026-12-22. The probe (TKT-13) and the app skeleton (TKT-17) are completed. Import (TKT-23) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed. Next is the Editor (TKT-29).
+Last session: 2026-12-22. The probe (TKT-13) and the app skeleton (TKT-17) are completed. Import (TKT-23) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed. The Editor (TKT-29) is built, its subtasks are completed and `review-cycle` converged after 4 rounds; the ticket stays in progress until the user has tried it by hand and decided the lowest Scale.
 
 ## Start the next session here
 
 1. Run the `session-start` skill: it handles the board, checks these notes against git and Trekker, and briefs the user on the next ticket.
-2. `trekker ready`: pick the ticket the user names, else the lowest id. **TKT-29** (Editor) is next. Completed: TKT-23 (Import), TKT-13 (8×/16× stay as two Apple passes, divide once after both; spec 6.8) and TKT-17 (Skeleton).
+2. `trekker ready`: pick the ticket the user names, else the lowest id. **TKT-29** (Editor) is built and in review: finish its `review-cycle` and the user's hand test, then take TKT-36 or TKT-41. Completed: TKT-23 (Import), TKT-13 (8×/16× stay as two Apple passes, divide once after both; spec 6.8) and TKT-17 (Skeleton).
 3. `trekker task update TKT-n -s in_progress`, then read the ticket (`trekker task show`, `trekker subtask list`, `trekker comment list`) and the spec sections it names.
 
 ## The app (from TKT-17)
 
 - Run: `bun install`, then `bun tauri dev`. Tests: `bun run test` (bun tests in `src/`, then `cargo test`). After changing a Rust type with `#[ts(export)]`: `bun run bindings` (writes `src/bindings/`, committed).
-- Rust, import (`src-tauri/src/`): `import.rs` (bytes → upright sRGB frames + notes), `clipboard.rs` (what Cmd+V finds), `suggestion.rs` (the Suggestion for each output), `lib.rs` (commands `open_file`, `clipboard_contents`, `open_clipboard_image`, `render`; the File › Open… menu item).
-- Rust, core: `recipe.rs` (the Recipe, ts-rs), `pipeline.rs` (stage order + per-stage cache; Orientation, Crop, Enhance, Remove background are pass-throughs marked with their ticket), `worker.rs` (one worker: `request` is the latest-only slot for renders, `request_kept` is for jobs that must not be dropped, such as imports and later saves; a job that panics answers with an error and the worker carries on, so never set `panic = "abort"`).
-- Webview (`src/editor/`): `import.ts` (drop, Open…, paste, 'Discard changes?'), `store.ts` (zustand + zundo, only the Recipe is history; `hasEdits` = the Recipe is not one of the two Suggestions), `pixels.ts` (RGBA reply → canvas), `CanvasView.tsx` (Konva), `Shell.tsx` (toolbar, inspector, Suggestion bar, notice strip).
-- `render` names the image id it is for, so a late render can never draw the wrong image. `CanvasView` keeps the old bitmap with the Recipe it was made for until the new pixels arrive.
-- Manual still only opens the inspector (same as Adjust). Its reset to the untouched image (100%, centred on 512×512 or 100×100, as in the prototype) is TKT-29.
-- **Open question for the user**: a Pack Icon Suggestion for any image over 1000 px needs a Scale under 10% (1080 px → 9.26%), but spec 6.2 sets the range to 10–100%. The Suggestion ignores the lower limit; the Size slider (TKT-31) needs an answer.
+- Rust, import (`src-tauri/src/`): `import.rs` (bytes → upright sRGB frames + notes), `clipboard.rs` (what Cmd+V finds), `suggestion.rs` (the Suggestion for each output), `lib.rs` (commands `open_file`, `clipboard_contents`, `open_clipboard_image`, `render`, `settings`).
+- Rust, core: `recipe.rs` (the Recipe, ts-rs), `pipeline.rs` (stage order + per-stage cache; Enhance and Remove background are pass-throughs marked TKT-41; `compose` is the export, ready for Save), `worker.rs` (one worker: `request` is the latest-only slot for renders, `request_kept` is for jobs that must not be dropped, such as imports and later saves; a job that panics answers with an error and the worker carries on, so never set `panic = "abort"`).
+- Rust, app: `menu.rs` (menu bar; commands go to the webview as the `menu` event), `settings.rs` (View menu settings, saved with tauri-plugin-store), `scroll.rs` (macOS scroll monitor: labels each scroll wheel / touch / pinch and sends it to the webview).
+- Webview (`src/editor/`), logic: `geometry.ts` (pure Recipe → Recipe functions for all of spec 6.1–6.6; sizes come from the image and its per-frame trim boxes, so nothing waits for a render; a change of size keeps the content as far off its centred place as it was, so nothing drifts; also the crop box to and from screen pixels), `snap.ts`, `view.ts` (zoom and pan), `store.ts` (zustand + zundo; the Recipe is history, and the phase and lock ride along with each step), `commands.ts` (menu commands and plain keys), `scroll.ts`, `import.ts`, `pixels.ts` (RGBA reply → canvas).
+- Webview, components: `CanvasView.tsx`, `Artwork.tsx` (what the Canvas looks like; compared pixel by pixel with Rust's `compose` in `artwork.test.ts`), `CropTool.tsx` (react-image-crop as an HTML overlay over the Stage, not Konva; its look is in `src/index.css`; the dimming is our own `box-shadow`, because WebKit blurs the library's large SVG mask), `Draggable.tsx` (the Konva drags: content and Canvas edge handles), `Inspector.tsx`, `NumberBox.tsx`, `Shell.tsx` (toolbar, Suggestion bar, notice strip).
+- Editing in the store: `commit(change)` is one undo step; `preview(change)` shows a `draft` Recipe while something is dragged and `commitDraft()` records it. `nudge` merges bursts. Never set the Recipe any other way.
+- View changes the user asks for go through `userView`, which ignores them while something is dragged (`draft` or `cropDrag`); `setView` and `zoomToFit` are for the app's own.
+- `render` names the image id it is for, so a late render can never draw the wrong image. `CanvasView` keeps the old bitmap with the Recipe it was made for until the new pixels arrive; only the Size slider stretches it meanwhile. After Apply the Crop box stays drawn, dead, until the cropped pixels arrive (store `appliedBox`, `cropOnScreen`). When the Canvas changes size, the view moves so that the content stays on the same screen pixels.
+- **Open question for the user**: the lowest Scale. Spec 6.2 says 10%, but Fit needs less for any image over 1000 px in a Pack Icon, and for a 1080 px image on a Sticker Canvas flatter than about 108 px. The code uses 1% (`MIN_SCALE` in `geometry.ts`) until they decide.
 - The inspector is hidden only while the Suggestion is shown (store `phase`), with no close control; Revert to Suggestion hides it again (user decisions, spec 5.4). The phase rides in zundo history but only Recipe changes record a step. It lies over the right of the Canvas area; the Canvas is always centred in the part left of it, so nothing moves (checked by pixel-diffing screenshots: 0 changed pixels outside the inspector).
-- Checking the running app: `screencapture` may lack Screen Recording permission, and scripted clicks need Accessibility permission, which the user has not given; don't ask for it. In TKT-23 a temporary command-file thread in `lib.rs` worked (emit `tauri://drag-drop`, `eval` JS, WKWebView `takeSnapshot`). Never script key events, focus or the clipboard: the user is often typing in another app.
+- Checking the running app: `screencapture` may lack Screen Recording permission, and scripted clicks need Accessibility permission, which the user has not given; don't ask for it. In TKT-23 and TKT-29 a temporary command-file thread worked (`eval` JS that imports `/src/editor/store.ts` and sends mouse events, WKWebView `takeSnapshot`, scrolls posted with `NSApp.postEvent`), started with `ActivationPolicy::Accessory` and a `focus: false, alwaysOnBottom: true` window so it never takes focus. Remove it and `~/Library/Application Support/io.github.unyin.memecutter` afterwards if it wasn't there before. Never script key events, focus or the clipboard: the user is often typing in another app.
 
 ## Where things are
 
@@ -30,7 +33,7 @@ Last session: 2026-12-22. The probe (TKT-13) and the app skeleton (TKT-17) are c
   | TKT-13 | Probe: chained Enhance passes (completed) | none |
   | TKT-17 | Skeleton: Tauri app, Recipe, worker, RGBA preview (completed) | none |
   | TKT-23 | Import (completed) | TKT-17 |
-  | TKT-29 | Editor | TKT-23 |
+  | TKT-29 | Editor (built and reviewed; waits for the user's hand test) | TKT-23 |
   | TKT-36 | Save | TKT-29 |
   | TKT-41 | macOS tools | TKT-29, TKT-13 |
   | TKT-47 | Release | TKT-36, TKT-41 |

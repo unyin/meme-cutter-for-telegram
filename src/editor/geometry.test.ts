@@ -1,0 +1,234 @@
+import { expect, test } from "bun:test";
+import type { PixelRect } from "@/bindings/PixelRect";
+import type { Recipe } from "@/bindings/Recipe";
+import {
+  boxFromScreen, boxToScreen, canTrim, centred, contentRect, cropped, drawnRect, drawnSize, filled, fitted, type ImageInfo,
+  lockedSide, overhang, placedAt, shrunkToContent, squareCanvas, trimBox, type Turn, turnedImage, uncropped, untouched,
+  withCanvasSide, withDraggedEdge, withDrawnSide, withOutput, withScale, withTrim, withTypedPosition,
+} from "./geometry";
+
+/** 300 × 200 with see-through edges: 20 left, 10 top, 40 right, 30 bottom. */
+const image: ImageInfo = { width: 300, height: 200, trimBoxes: [{ x: 20, y: 10, width: 240, height: 160 }] };
+const large: ImageInfo = { width: 1080, height: 720, trimBoxes: [{ x: 0, y: 0, width: 1080, height: 720 }] };
+
+const base = untouched(image, { output: "sticker" } as Recipe);
+const at = (r: Recipe) => ({ x: r.placement.x, y: r.placement.y });
+const TURNS: Turn[] = ["left", "right", "flipHorizontal", "flipVertical"];
+
+test("Manual: 100% on a full Canvas, centred", () => {
+  expect(base).toMatchObject({ canvas: { width: 512, height: 512 }, trim: false, crop: null, placement: { scalePercent: 100, x: 106, y: 156 } });
+});
+
+test("Fit and Fill stay within 100%, and Fit never hangs off", () => {
+  expect(fitted(image, base).placement.scalePercent).toBe(100);
+  expect(filled(image, base).placement.scalePercent).toBe(100);
+  for (let height = 60; height <= 512; height += 7) {
+    const r = { ...base, canvas: { width: 512, height } };
+    const fit = fitted(large, r);
+    expect(Object.values(overhang(large, fit))).toEqual([0, 0, 0, 0]);
+    const fill = drawnSize(large, filled(large, r));
+    expect(fill.width >= 512 && fill.height >= height).toBe(true);
+  }
+});
+
+test("Scale keeps the content's centre and its range", () => {
+  const r = withScale(large, untouched(large, base), 50);
+  expect([drawnSize(large, r), at(r)]).toEqual([{ width: 540, height: 360 }, { x: -14, y: 76 }]);
+  expect(withScale(large, r, 500).placement.scalePercent).toBe(100);
+  expect(withScale(large, r, 0).placement.scalePercent).toBeGreaterThan(0);
+  expect(drawnSize(large, withDrawnSide(large, r, "height", 333)).height).toBe(333);
+});
+
+test("a typed Canvas side keeps the content centred; 511 and back to 512 ends where it began", () => {
+  const smaller = withCanvasSide(image, base, "height", 300);
+  expect([smaller.canvas, at(smaller)]).toEqual([{ width: 512, height: 300 }, { x: 106, y: 50 }]);
+  expect(withCanvasSide(image, withCanvasSide(image, base, "height", 511), "height", 512)).toEqual(base);
+  expect(withCanvasSide(image, base, "height", 600)).toEqual(base);
+  expect(withCanvasSide(image, base, "height", 0).canvas.height).toBe(1);
+  expect(squareCanvas(image, smaller)).toEqual(base);
+});
+
+/** How far the content is from where the Center button would put it. */
+const offCentre = (r: Recipe) => {
+  const [a, c] = [at(r), at(centred(image, r))];
+  return { x: a.x - c.x, y: a.y - c.y };
+};
+
+test("many small Canvas and Scale steps never drift: centred stays centred, off-centre keeps its offset", () => {
+  for (const start of [base, placedAt(base, 13, -8)]) {
+    const offset = offCentre(start);
+    let r = start;
+    for (let height = 511; height >= 412; height--) {
+      r = withCanvasSide(image, r, "height", height);
+      expect(offCentre(r)).toEqual(offset);
+    }
+    r = start;
+    for (let i = 1; i <= 200; i++) {
+      r = withScale(image, r, 100 - i / 10);
+      expect(offCentre(r)).toEqual(offset);
+    }
+    expect(withScale(image, r, 100)).toEqual(start);
+    expect(withCanvasSide(image, withCanvasSide(image, start, "width", 511), "width", 512)).toEqual(start);
+    expect(withOutput(image, withOutput(image, start, "packIcon"), "sticker")).toEqual(start);
+  }
+});
+
+test("a typed X or Y leaves at least 1 px of the content on the Canvas", () => {
+  const typed = (axis: "x" | "y", v: number) => at(withTypedPosition(image, base, axis === "x" ? "width" : "height", v));
+  expect(typed("x", 1e10)).toEqual({ x: 511, y: 156 });
+  expect(typed("x", -1e10)).toEqual({ x: -299, y: 156 });
+  expect(typed("y", 1e10)).toEqual({ x: 106, y: 511 });
+  expect(typed("y", -1e10)).toEqual({ x: 106, y: -199 });
+  expect(typed("x", -40.4)).toEqual({ x: -40, y: 156 });
+  // The other axis stays, also when a drag has taken the content off the Canvas.
+  expect(at(withTypedPosition(image, placedAt(base, 0, 900), "width", 5))).toEqual({ x: 5, y: 900 });
+});
+
+test("a dragged Canvas edge leaves the content where it is relative to the opposite edge", () => {
+  expect(at(withDraggedEdge(base, "bottom", 400))).toEqual({ x: 106, y: 156 });
+  expect(at(withDraggedEdge(base, "top", 400))).toEqual({ x: 106, y: 44 });
+  expect(at(withDraggedEdge(base, "left", 400.4))).toEqual({ x: -6, y: 156 });
+  expect(withDraggedEdge(base, "right", 9999).canvas.width).toBe(512);
+});
+
+test("the locked side is the 512 one; a square keeps the last lock", () => {
+  expect(lockedSide({ width: 512, height: 300 }, "height")).toBe("width");
+  expect(lockedSide({ width: 300, height: 512 }, "width")).toBe("height");
+  expect(lockedSide({ width: 512, height: 512 }, "height")).toBe("height");
+});
+
+test("Shrink canvas to image shrinks the side that isn't 512 to what is visible", () => {
+  const r = shrunkToContent(image, base, "width")!;
+  expect([r.canvas, at(r)]).toEqual([{ width: 512, height: 200 }, { x: 106, y: 0 }]);
+  expect(shrunkToContent(image, r, "width")).toBe(null);
+  // Hanging off the top: only the visible part counts.
+  const cut = shrunkToContent(image, placedAt(base, 0, -50), "width")!;
+  expect([cut.canvas.height, cut.placement.y]).toEqual([150, -50]);
+  expect(shrunkToContent(image, placedAt(base, 600, 0), "width")).toBe(null);
+  expect(shrunkToContent(image, { ...base, output: "packIcon" }, "width")).toBe(null);
+  // Upright content on a square: the width has more empty space, whichever side is locked.
+  const upright = centred(image, { ...base, orientation: { quarterTurns: 1, mirrored: false } });
+  expect(shrunkToContent(image, upright, "width")!.canvas).toEqual({ width: 200, height: 512 });
+});
+
+test("overhang is counted clockwise from the top", () => {
+  expect(overhang(image, placedAt(base, -7, -3))).toEqual({ top: 3, right: 0, bottom: 0, left: 7 });
+  expect(overhang(image, placedAt(base, 220, 320))).toEqual({ top: 0, right: 8, bottom: 8, left: 0 });
+});
+
+test("Trim on and off keeps the visible pixels where they are", () => {
+  const on = withTrim(image, base, true);
+  expect(canTrim(image, base)).toBe(true);
+  expect(canTrim(large, base)).toBe(false);
+  expect([contentRect(image, on), at(on)]).toEqual([image.trimBoxes[0], { x: 126, y: 166 }]);
+  expect(withTrim(image, on, false)).toEqual(base);
+});
+
+test("Crop keeps the Scale and the visible pixels, overrides Trim, and Reset crop undoes it exactly", () => {
+  for (const scale of [100, 50, 33.3, 71.7]) {
+    const r = withScale(image, withTrim(image, base, true), scale);
+    const all = drawnRect(image, r);
+    const box: PixelRect = { x: all.x + 9, y: all.y + 5, width: all.width - 20, height: all.height - 11 };
+    const c = cropped(image, r, box);
+    expect(c.placement).toEqual({ scalePercent: r.placement.scalePercent, x: box.x, y: box.y });
+    // The box is in whole Canvas pixels, the Crop in whole image pixels: within a pixel of each other.
+    const size = drawnSize(image, c);
+    expect(Math.abs(size.width - box.width) <= 1 && Math.abs(size.height - box.height) <= 1).toBe(true);
+    expect(uncropped(image, c)).toEqual(r);
+  }
+});
+
+test("an applied Crop is drawn at exactly the box's size and place", () => {
+  for (const scale of [1.3, 9.26, 33.3, 51.149, 71.7, 90, 99.9, 100]) {
+    for (const source of [image, large]) {
+      const r = withScale(source, withTrim(source, untouched(source, base), true), scale);
+      const all = drawnRect(source, r);
+      // Small, middling and whole sides, against either edge and in between.
+      const spans = (from: number, room: number) =>
+        [1, 2, 3, 7, Math.ceil(room / 2), room - 1, room]
+          .filter((size) => size >= 1 && size <= room)
+          .flatMap((size) => [0, 1, Math.floor((room - size) / 2), room - size - 1, room - size]
+            .filter((at) => at >= 0 && at <= room - size)
+            .map((at) => ({ from: from + at, size })));
+      for (const h of spans(all.x, all.width)) {
+        for (const v of spans(all.y, all.height)) {
+          const box = { x: h.from, y: v.from, width: h.size, height: v.size };
+          expect(drawnRect(source, cropped(source, r, box))).toEqual(box);
+        }
+      }
+    }
+  }
+});
+
+const ZOOMS = [0.37, 0.5, 1, 1.1, 2, 6, 13.3];
+
+test("the crop box goes to the library and back; moving keeps its size, dragging a side keeps the opposite one", () => {
+  const content = { x: -37, y: 11, width: 301, height: 199 };
+  const box = { x: -20, y: 30, width: 101, height: 57 };
+  for (const zoom of ZOOMS) {
+    const screen = boxToScreen(box, content, zoom);
+    expect(boxFromScreen(screen, content, zoom)).toEqual(box);
+    // Travel in screen pixels, halves of a Canvas pixel included.
+    for (let i = -40; i <= 40; i++) {
+      const by = (i * zoom) / 4;
+      const moved = boxFromScreen({ ...screen, x: screen.x + by, y: screen.y + by }, content, zoom);
+      expect([moved.width, moved.height]).toEqual([box.width, box.height]);
+      const right = boxFromScreen({ ...screen, width: screen.width + by, height: screen.height + by }, content, zoom);
+      expect([right.x, right.y]).toEqual([box.x, box.y]);
+      const left = boxFromScreen({ x: screen.x + by, y: screen.y + by, width: screen.width - by, height: screen.height - by }, content, zoom);
+      expect([left.x + left.width, left.y + left.height]).toEqual([box.x + box.width, box.y + box.height]);
+    }
+    // One arrow step is one Canvas pixel, with Shift ten.
+    expect(boxFromScreen({ ...screen, x: screen.x + zoom }, content, zoom)).toEqual({ ...box, x: box.x + 1 });
+    expect(boxFromScreen({ ...screen, y: screen.y - 10 * zoom }, content, zoom)).toEqual({ ...box, y: box.y - 10 });
+  }
+});
+
+test("a crop box stays inside the content and is at least one pixel", () => {
+  const content = { x: 10, y: 20, width: 100, height: 50 };
+  for (const zoom of ZOOMS) {
+    expect(boxFromScreen({ x: -500, y: -500, width: 5000, height: 5000 }, content, zoom)).toEqual(content);
+    expect(boxFromScreen({ x: 5000, y: 5000, width: 0, height: 0 }, content, zoom)).toEqual({ x: 109, y: 69, width: 1, height: 1 });
+  }
+});
+
+test("four turns, two flips, and left then right all end where they began, Crop included", () => {
+  const start = placedAt({ ...withScale(image, base, 33.3), crop: { x: 11, y: 7, width: 101, height: 50 } }, 13, -8);
+  const apply = (...turns: Turn[]) => turns.reduce((r, t) => turnedImage(image, r, t), start);
+  expect(apply("right", "right", "right", "right")).toEqual(start);
+  expect(apply("left", "left", "left", "left")).toEqual(start);
+  expect(apply("left", "right")).toEqual(start);
+  expect(apply("flipHorizontal", "flipHorizontal")).toEqual(start);
+  expect(apply("flipVertical", "flipVertical")).toEqual(start);
+  expect(apply("flipHorizontal", "flipVertical")).toEqual(apply("right", "right"));
+});
+
+/** Where the image pixel (x, y) ends up on the whole turned image, applying one turn at a time. */
+function follow(turns: Turn[], x: number, y: number) {
+  let [w, h] = [image.width, image.height];
+  for (const t of turns) {
+    if (t === "right") [x, y, w, h] = [h - 1 - y, x, h, w];
+    else if (t === "left") [x, y, w, h] = [y, w - 1 - x, h, w];
+    else if (t === "flipHorizontal") x = w - 1 - x;
+    else y = h - 1 - y;
+  }
+  return { x, y };
+}
+
+test("Crop and Trim box follow the same pixels through every pair of turns", () => {
+  const box = image.trimBoxes[0];
+  for (const a of TURNS) for (const b of TURNS) for (const c of TURNS) {
+    const r = [a, b, c].reduce<Recipe>((q, t) => turnedImage(image, q, t), { ...base, crop: box });
+    const corners = [follow([a, b, c], box.x, box.y), follow([a, b, c], box.x + box.width - 1, box.y + box.height - 1)];
+    const [x, y] = [Math.min(corners[0].x, corners[1].x), Math.min(corners[0].y, corners[1].y)];
+    expect([r.crop!.x, r.crop!.y]).toEqual([x, y]);
+    // The same rect worked out from the orientation alone.
+    expect(trimBox(image, r)).toEqual(r.crop!);
+  }
+});
+
+test("switching the output keeps the content the same way off the centre", () => {
+  const icon = withOutput(image, base, "packIcon");
+  expect([icon.canvas, at(icon)]).toEqual([{ width: 100, height: 100 }, { x: -100, y: -50 }]);
+  expect(withOutput(image, icon, "sticker")).toEqual(base);
+});

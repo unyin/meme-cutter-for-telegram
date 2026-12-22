@@ -2,7 +2,6 @@
 // 'Discard changes?' first and leaves the open image alone when anything fails.
 import { useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { confirm, open } from "@tauri-apps/plugin-dialog";
 import type { ClipboardContents } from "@/bindings/ClipboardContents";
@@ -75,7 +74,7 @@ export const pasteImage = () => oneAtATime(async () => {
 const isTextBox = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || target.matches("input:not([type=range]), textarea"));
 
-/** Listens for drops, Cmd+O (from the menu) and Cmd+V for as long as the app runs. */
+/** Listens for drops and Cmd+V for as long as the app runs. Cmd+O comes from the menu (commands.ts). */
 export function useImport() {
   useEffect(() => {
     // Cmd+V and Edit › Paste both arrive as a paste event. In a text box it stays a normal text paste.
@@ -90,16 +89,13 @@ export function useImport() {
     };
     document.addEventListener("paste", onPaste);
     document.addEventListener("beforepaste", onBeforePaste);
-    const unlisten = [
-      listen("menu-open", () => void openWithDialog()),
-      getCurrentWebview().onDragDropEvent(({ payload }) => {
-        if (payload.type === "drop") void dropFiles(payload.paths);
-      }),
-    ];
+    const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type === "drop") void dropFiles(payload.paths);
+    });
     return () => {
       document.removeEventListener("paste", onPaste);
       document.removeEventListener("beforepaste", onBeforePaste);
-      unlisten.forEach((p) => void p.then((stop) => stop()));
+      void unlisten.then((stop) => stop());
     };
   }, []);
 }

@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "react-image-crop/dist/ReactCrop.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -128,4 +129,51 @@
   html {
     @apply font-sans;
     }
+}
+
+/*
+ * The Crop tool's box (src/editor/CropTool.tsx): react-image-crop's look, changed. All sizes are screen pixels.
+ * The overlay is as large as the content, so it may hang outside the Canvas area instead of shrinking.
+ */
+.crop-tool.ReactCrop {
+  max-width: none;
+  cursor: default;
+}
+/* The dimming outside the box, in place of the library's mask (CropTool.tsx says why). No blur. */
+.crop-tool .ReactCrop__crop-mask {
+  display: none;
+}
+.crop-tool .crop-dim {
+  position: absolute;
+  pointer-events: none;
+  box-shadow: 0 0 0 100000px rgb(0 0 0 / 0.5);
+}
+/* Both classes of the root: the library's ants rule counts for three. */
+.crop-tool.ReactCrop .ReactCrop__crop-selection {
+  /* A still white line in place of the marching ants; an outline, so the handles stay on the edge. */
+  animation: none;
+  background-image: none;
+  outline: 1.5px solid white;
+  outline-offset: -0.75px;
+}
+.crop-tool .ReactCrop__crop-selection:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -1px;
+}
+.crop-tool .ReactCrop__drag-handle {
+  width: 10px;
+  height: 10px;
+  background: white;
+  border: 1.5px solid var(--primary);
+}
+.crop-tool .ReactCrop__drag-handle:focus-visible {
+  background: var(--primary);
+}
+.crop-tool .ReactCrop__rule-of-thirds-hz::before,
+.crop-tool .ReactCrop__rule-of-thirds-hz::after,
+.crop-tool .ReactCrop__rule-of-thirds-vt::before,
+.crop-tool .ReactCrop__rule-of-thirds-vt::after {
+  background-color: rgb(255 255 255 / 0.35);
+  /* They lie over the handles; on a small box a press on one would move the box instead of resizing it. */
+  pointer-events: none;
 }

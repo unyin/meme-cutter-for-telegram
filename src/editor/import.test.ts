@@ -1,7 +1,7 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import type { ClipboardContents } from "@/bindings/ClipboardContents";
 import type { OpenedImage } from "@/bindings/OpenedImage";
-import type { Recipe } from "@/bindings/Recipe";
+import { recipe } from "./recipe.fixture";
 
 let calls: string[] = [];
 let picked: string | null = null;
@@ -11,20 +11,8 @@ let notes: string[] = [];
 /** A load waits on this, so a test can look at the editor while it is pending. */
 let gate: Promise<void> | undefined;
 
-const recipe: Recipe = {
-  output: "sticker",
-  frame: 0,
-  orientation: { quarterTurns: 0, mirrored: false },
-  crop: null,
-  enhance: { on: false, factor: "suggested" },
-  removeBackground: null,
-  trim: true,
-  canvas: { width: 512, height: 512 },
-  placement: { scalePercent: 100, x: 0, y: 0 },
-};
-
 function opened(fileName: string): OpenedImage {
-  return { id: 1, fileName, width: 9, height: 9, frameCount: 3, suggestions: { sticker: { ...recipe }, packIcon: { ...recipe, output: "packIcon" } }, notes };
+  return { id: 1, fileName, width: 9, height: 9, trimBoxes: Array(3).fill({ x: 0, y: 0, width: 9, height: 9 }), suggestions: { sticker: { ...recipe }, packIcon: { ...recipe, output: "packIcon" } }, notes };
 }
 
 mock.module("@tauri-apps/api/core", () => ({
@@ -54,7 +42,7 @@ const fileName = () => useEditor.getState().image?.fileName;
 const notice = () => useEditor.getState().notice;
 
 beforeEach(() => {
-  useEditor.setState({ image: null, recipe: null, phase: "suggestion", notice: null, draftFrame: null, loading: false });
+  useEditor.setState({ image: null, recipe: null, phase: "suggestion", notice: null, draft: null, loading: false });
   [calls, picked, discard, clipboard, notes, gate] = [[], null, false, { kind: "nothing" }, [], undefined];
 });
 
@@ -98,7 +86,7 @@ test("'Discard changes?' is asked only when there are edits, and Cancel keeps th
   await dropFiles(["a.png"]);
   await dropFiles(["b.png"]);
   expect(calls).not.toContain("confirm");
-  useEditor.getState().setFrame(2);
+  useEditor.getState().commit((r) => ({ ...r, frame: 2 }));
   await dropFiles(["c.png"]);
   expect(calls).toContain("confirm");
   expect(fileName()).toBe("b.png");
@@ -124,7 +112,7 @@ test("paste: files, then image data, then the two notices, which never ask about
   clipboard = { kind: "image" };
   await pasteImage();
   expect(fileName()).toBe("Pasted image");
-  useEditor.getState().setFrame(1);
+  useEditor.getState().commit((r) => ({ ...r, frame: 1 }));
   clipboard = { kind: "text" };
   await pasteImage();
   expect(notice()?.text).toBe("Clipboard holds text, not an image");

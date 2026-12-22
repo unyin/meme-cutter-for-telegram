@@ -7,8 +7,9 @@
 use std::sync::Arc;
 
 use fast_image_resize::{images::Image as FrImage, images::ImageRef, FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
+use image::{imageops, ImageBuffer, Rgba, RgbaImage};
 
-use crate::recipe::{Enhance, Orientation, PixelRect, Recipe, RemoveBackground};
+use crate::recipe::{CanvasSize, Enhance, Orientation, PixelRect, Placement, Recipe, RemoveBackground};
 
 /// Straight (not premultiplied) RGBA8 in sRGB. Cheap to clone: the pixels are shared.
 #[derive(Clone, Debug, PartialEq)]
@@ -22,6 +23,18 @@ impl Image {
     pub fn new(width: u32, height: u32, rgba: Vec<u8>) -> Self {
         assert_eq!(rgba.len(), width as usize * height as usize * 4, "RGBA length does not match {width}×{height}");
         Image { width, height, rgba: Arc::new(rgba) }
+    }
+
+    /// The same pixels as the `image` crate sees them, not copied.
+    fn view(&self) -> ImageBuffer<Rgba<u8>, &[u8]> {
+        ImageBuffer::from_raw(self.width, self.height, self.rgba.as_slice()).expect("the length is checked in `new`")
+    }
+}
+
+impl From<RgbaImage> for Image {
+    fn from(img: RgbaImage) -> Self {
+        let (w, h) = img.dimensions();
+        Image::new(w, h, img.into_raw())
     }
 }
 
@@ -125,8 +138,8 @@ fn run(stage: Stage, recipe: &Recipe, source: &Source, input: Option<&Image>) ->
     let input = || input.expect("only the Frame stage has no input").clone();
     match stage {
         Stage::Frame => source.frames.get(recipe.frame as usize).cloned().ok_or_else(|| format!("No frame {}", recipe.frame + 1)),
-        Stage::Orientation => Ok(input()),      // TKT-29
-        Stage::Crop => Ok(input()),             // TKT-29
+        Stage::Orientation => Ok(orient(&input(), recipe.orientation)),
+        Stage::Crop => recipe.crop.map_or_else(|| Ok(input()), |rect| cut(&input(), rect)),
         Stage::Enhance => Ok(input()),          // TKT-41
         Stage::RemoveBackground => Ok(input()), // TKT-41
         // Crop overrides Trim (spec 6.4).
@@ -136,19 +149,59 @@ fn run(stage: Stage, recipe: &Recipe, source: &Source, input: Option<&Image>) ->
     }
 }
 
-/// Cuts fully transparent rows and columns off the edges (spec 6.5). A fully transparent image stays as it is.
+/// Clockwise quarter turns, then the mirror (see `Orientation`).
+fn orient(img: &Image, o: Orientation) -> Image {
+    let turned: Image = match o.quarter_turns % 4 {
+        0 => img.clone(),
+        1 => imageops::rotate90(&img.view()).into(),
+        2 => imageops::rotate180(&img.view()).into(),
+        _ => imageops::rotate270(&img.view()).into(),
+    };
+    if o.mirrored { imageops::flip_horizontal(&turned.view()).into() } else { turned }
+}
+
+/// The part of `img` inside `rect`.
+fn cut(img: &Image, rect: PixelRect) -> Result<Image, String> {
+    let PixelRect { x, y, width, height } = rect;
+    if width == 0 || height == 0 || x.saturating_add(width) > img.width || y.saturating_add(height) > img.height {
+        return Err(format!("The crop {width}×{height} at {x}, {y} is outside the image ({}×{} px)", img.width, img.height));
+    }
+    if (width, height) == (img.width, img.height) {
+        return Ok(img.clone());
+    }
+    let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+    for row in y..y + height {
+        let start = (row * img.width + x) as usize * 4;
+        rgba.extend_from_slice(&img.rgba[start..start + width as usize * 4]);
+    }
+    Ok(Image::new(width, height, rgba))
+}
+
+/// Cuts fully transparent rows and columns off the edges (spec 6.5).
 pub fn trim(img: &Image) -> Image {
+    cut(img, trim_box(img)).expect("the trim box lies inside the image")
+}
+
+/// What Trim keeps. A fully transparent image keeps everything.
+pub fn trim_box(img: &Image) -> PixelRect {
     let (w, h) = (img.width as usize, img.height as usize);
     let visible = |x: usize, y: usize| img.rgba[(y * w + x) * 4 + 3] != 0;
     let row = |y: &usize| (0..w).any(|x| visible(x, *y));
-    let (Some(top), Some(bottom)) = ((0..h).find(row), (0..h).rfind(row)) else { return img.clone() };
+    let whole = PixelRect { x: 0, y: 0, width: img.width, height: img.height };
+    let (Some(top), Some(bottom)) = ((0..h).find(row), (0..h).rfind(row)) else { return whole };
     let column = |x: &usize| (top..=bottom).any(|y| visible(*x, y));
-    let (Some(left), Some(right)) = ((0..w).find(column), (0..w).rfind(column)) else { return img.clone() };
-    if (left, top, right + 1, bottom + 1) == (0, 0, w, h) {
-        return img.clone();
-    }
-    let rgba = (top..=bottom).flat_map(|y| &img.rgba[(y * w + left) * 4..(y * w + right + 1) * 4]).copied().collect();
-    Image::new((right - left + 1) as u32, (bottom - top + 1) as u32, rgba)
+    let (Some(left), Some(right)) = ((0..w).find(column), (0..w).rfind(column)) else { return whole };
+    PixelRect { x: left as u32, y: top as u32, width: (right - left + 1) as u32, height: (bottom - top + 1) as u32 }
+}
+
+/// The Canvas as it is exported: the rendered content at its Placement, cut at the Canvas edges (spec 13.3).
+/// The webview places the same bitmap at the same offset, so its preview at 100% view zoom shows these pixels.
+#[cfg_attr(not(test), allow(dead_code))] // Save (TKT-36) encodes this.
+pub fn compose(content: &Image, canvas: CanvasSize, placement: Placement) -> Image {
+    let mut out = RgbaImage::new(canvas.width, canvas.height);
+    // `replace` copies pixels unblended, so their exact values survive.
+    imageops::replace(&mut out, &content.view(), placement.x.into(), placement.y.into());
+    out.into()
 }
 
 /// Drawn size for a Scale: whole pixels, at least 1 (spec 6.2).
@@ -251,6 +304,73 @@ mod tests {
         assert!(Arc::ptr_eq(&trim(&opaque).rgba, &opaque.rgba));
         let clear = Image::new(3, 3, vec![0; 36]);
         assert_eq!(trim(&clear), clear);
+    }
+
+    /// 3×2 with a different red value in every pixel, so any reordering shows.
+    fn numbered() -> Image {
+        Image::new(3, 2, (0..6).flat_map(|i| [i, 0, 0, 255]).collect())
+    }
+
+    fn reds(img: &Image) -> Vec<u8> {
+        img.rgba.iter().step_by(4).copied().collect()
+    }
+
+    #[test]
+    fn orientation_turns_clockwise_then_mirrors() {
+        let turned = |quarter_turns, mirrored| {
+            let img = orient(&numbered(), Orientation { quarter_turns, mirrored });
+            (img.width, img.height, reds(&img))
+        };
+        // 0 1 2
+        // 3 4 5
+        assert_eq!(turned(0, false), (3, 2, vec![0, 1, 2, 3, 4, 5]));
+        assert_eq!(turned(1, false), (2, 3, vec![3, 0, 4, 1, 5, 2]));
+        assert_eq!(turned(2, false), (3, 2, vec![5, 4, 3, 2, 1, 0]));
+        assert_eq!(turned(3, false), (2, 3, vec![2, 5, 1, 4, 0, 3]));
+        assert_eq!(turned(0, true), (3, 2, vec![2, 1, 0, 5, 4, 3]));
+        assert_eq!(turned(1, true), (2, 3, vec![0, 3, 1, 4, 2, 5]));
+    }
+
+    #[test]
+    fn crop_runs_after_orientation_and_overrides_trim() {
+        let mut p = Pipeline::default();
+        p.load(Source { frames: vec![numbered()] });
+        let mut r = Recipe::untouched();
+        r.trim = true;
+        r.orientation.quarter_turns = 1;
+        r.crop = Some(PixelRect { x: 1, y: 1, width: 1, height: 2 });
+        assert_eq!(reds(&p.render(&r).unwrap()), vec![1, 2]);
+        r.crop = Some(PixelRect { x: 1, y: 1, width: 2, height: 2 });
+        assert!(p.render(&r).unwrap_err().contains("outside the image"));
+    }
+
+    #[test]
+    fn compose_places_and_cuts_at_the_canvas_edges() {
+        let canvas = CanvasSize { width: 3, height: 3 };
+        let at = |x, y| reds(&compose(&numbered(), canvas, Placement { scale_percent: 100.0, x, y }));
+        assert_eq!(at(0, 1), vec![0, 0, 0, 0, 1, 2, 3, 4, 5]);
+        assert_eq!(at(-1, -1), vec![4, 5, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(at(50, 0), vec![0; 9]);
+    }
+
+    /// `src/editor/artwork.test.ts` draws the same content with Konva and compares it with this file, so
+    /// "preview equals export" (spec 13.3) is checked from both ends. To write it again after a change:
+    /// `WRITE_FIXTURE=1 cargo test compose_matches`.
+    #[test]
+    fn compose_matches_the_fixture_the_webview_is_tested_with() {
+        // Clear, half see-through and solid columns, a different colour in every pixel, hanging off two edges.
+        let alpha = |x: u32| [0, 128, 255][(x / 4).min(2) as usize];
+        let rgba = (0..16 * 24).flat_map(|i| [(i % 24 * 10) as u8, (i / 24 * 15) as u8, (i * 7 % 256) as u8, alpha(i % 24)]).collect();
+        let composed = compose(
+            &Image::new(24, 16, rgba),
+            CanvasSize { width: 20, height: 20 },
+            Placement { scale_percent: 100.0, x: -2, y: 8 },
+        );
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/editor/composed.fixture.rgba");
+        if std::env::var_os("WRITE_FIXTURE").is_some() {
+            std::fs::write(path, composed.rgba.as_slice()).unwrap();
+        }
+        assert_eq!(std::fs::read(path).unwrap(), *composed.rgba);
     }
 
     #[test]

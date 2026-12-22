@@ -1,0 +1,323 @@
+// The editor's geometry (spec 6.1–6.6): pure functions from one Recipe to the next. Nothing here touches
+// pixels; sizes come from the open image and its trim boxes, so no function waits for a render.
+//
+// A change of the content's size or the Canvas's keeps the content as far off its centred place as it was
+// (`keepCentre`), so doing something and undoing it by hand (turning left then right, 511 then 512) ends
+// exactly where it started, and many small steps never drift.
+import type { CanvasSize } from "@/bindings/CanvasSize";
+import type { OpenedImage } from "@/bindings/OpenedImage";
+import type { Orientation } from "@/bindings/Orientation";
+import type { Output } from "@/bindings/Output";
+import type { PixelRect } from "@/bindings/PixelRect";
+import type { Placement } from "@/bindings/Placement";
+import type { Recipe } from "@/bindings/Recipe";
+
+/** What the geometry needs to know about the open image. */
+export type ImageInfo = Pick<OpenedImage, "width" | "height" | "trimBoxes">;
+export type Side = "width" | "height";
+export type Edge = "top" | "right" | "bottom" | "left";
+type Size = { width: number; height: number };
+
+/** The same as STICKER_SIDE in src-tauri/src/suggestion.rs. */
+export const STICKER_SIDE = 512;
+/** The same sizes as STICKER_SIDE and PACK_ICON_SIDE in src-tauri/src/suggestion.rs. */
+const CANVAS_FOR: Record<Output, CanvasSize> = {
+  sticker: { width: STICKER_SIDE, height: STICKER_SIDE },
+  packIcon: { width: 100, height: 100 },
+};
+
+/** Scale range in percent (spec 6.2). */
+export const MIN_SCALE = 1;
+export const MAX_SCALE = 100;
+
+export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const otherSide = (side: Side): Side => (side === "width" ? "height" : "width");
+/** The Canvas side that dragging this edge changes. */
+export const sideOf = (edge: Edge): Side => (edge === "left" || edge === "right" ? "width" : "height");
+/** The Placement field that runs along this side. */
+export const axisOf = (side: Side): "x" | "y" => (side === "width" ? "x" : "y");
+
+// ---- Orientation (spec 6.6) ----
+
+const turned = (o: Orientation) => o.quarterTurns % 2 === 1;
+
+function turnRectRight(r: PixelRect, height: number): PixelRect {
+  return { x: height - r.y - r.height, y: r.x, width: r.height, height: r.width };
+}
+
+const mirrorRect = (r: PixelRect, width: number): PixelRect => ({ ...r, x: width - r.x - r.width });
+
+/** A rect of the Source Image as it lies after Orientation. */
+function orientRect(rect: PixelRect, source: Size, o: Orientation): PixelRect {
+  let r = rect;
+  let { width, height } = source;
+  for (let i = 0; i < o.quarterTurns; i++) {
+    r = turnRectRight(r, height);
+    [width, height] = [height, width];
+  }
+  return o.mirrored ? mirrorRect(r, width) : r;
+}
+
+function orientedSize(image: ImageInfo, o: Orientation): Size {
+  return turned(o) ? { width: image.height, height: image.width } : { width: image.width, height: image.height };
+}
+
+// ---- Content: what is drawn ----
+
+/** What Trim keeps of the shown frame, after Orientation. */
+export function trimBox(image: ImageInfo, r: Recipe): PixelRect {
+  return orientRect(image.trimBoxes[r.frame], image, r.orientation);
+}
+
+/** Whether Trim has anything to cut off. */
+export function canTrim(image: ImageInfo, r: Recipe): boolean {
+  const box = image.trimBoxes[r.frame];
+  return box.width !== image.width || box.height !== image.height;
+}
+
+/** The part of the turned Source Image that is drawn: the Crop, else the Trim box, else all of it. */
+export function contentRect(image: ImageInfo, r: Recipe): PixelRect {
+  if (r.crop) return r.crop;
+  if (r.trim) return trimBox(image, r);
+  return { x: 0, y: 0, ...orientedSize(image, r.orientation) };
+}
+
+/** Whole pixels, at least 1. The same rule as `drawn_size` in src-tauri/src/pipeline.rs. */
+export function drawnSize(image: ImageInfo, r: Recipe): Size {
+  const side = (s: number) => Math.max(1, Math.round((s * r.placement.scalePercent) / 100));
+  const { width, height } = contentRect(image, r);
+  return { width: side(width), height: side(height) };
+}
+
+/** Moves the content by whole Canvas pixels. */
+export const move = (r: Recipe, dx: number, dy: number): Recipe =>
+  dx || dy ? { ...r, placement: { ...r.placement, x: r.placement.x + dx, y: r.placement.y + dy } } : r;
+
+export function placedAt(r: Recipe, x: number, y: number): Recipe {
+  // `+ 0` turns a rounded -0 into 0.
+  return { ...r, placement: { ...r.placement, x: Math.round(x) + 0, y: Math.round(y) + 0 } };
+}
+
+export function centred(image: ImageInfo, r: Recipe): Recipe {
+  const d = drawnSize(image, r);
+  return placedAt(r, Math.floor((r.canvas.width - d.width) / 2), Math.floor((r.canvas.height - d.height) / 2));
+}
+
+/**
+ * `next` with the content as far off its centred place as `before` had it. It depends only on the two states,
+ * not on the steps between them, and it agrees with the Center button.
+ */
+function keepCentre(image: ImageInfo, before: Recipe, next: Recipe): Recipe {
+  const [a, b] = [centred(image, before).placement, centred(image, next).placement];
+  return move(next, b.x - a.x, b.y - a.y);
+}
+
+/** A number typed into the X ("width") or Y box: at least 1 px of the content stays on the Canvas. Drags and nudges are free. */
+export function withTypedPosition(image: ImageInfo, r: Recipe, side: Side, value: number): Recipe {
+  const at = { ...r.placement, [axisOf(side)]: clamp(value, 1 - drawnSize(image, r)[side], r.canvas[side] - 1) };
+  return placedAt(r, at.x, at.y);
+}
+
+/** How far the content hangs past each Canvas edge, clockwise from the top; 0 means inside. */
+export function overhang(image: ImageInfo, r: Recipe): Record<Edge, number> {
+  const d = drawnSize(image, r);
+  const { x, y } = r.placement;
+  return {
+    top: Math.max(0, -y),
+    right: Math.max(0, x + d.width - r.canvas.width),
+    bottom: Math.max(0, y + d.height - r.canvas.height),
+    left: Math.max(0, -x),
+  };
+}
+
+// ---- Size (spec 6.2) ----
+
+function scaledTo(r: Recipe, scalePercent: number): Recipe {
+  return { ...r, placement: { ...r.placement, scalePercent: clamp(scalePercent, MIN_SCALE, MAX_SCALE) } };
+}
+
+/** Changes Scale and keeps the content's centre where it is. */
+export function withScale(image: ImageInfo, r: Recipe, scalePercent: number): Recipe {
+  return keepCentre(image, r, scaledTo(r, scalePercent));
+}
+
+/** Changes Scale so that the drawn `side` is `px`; the other side follows. */
+export function withDrawnSide(image: ImageInfo, r: Recipe, side: Side, px: number): Recipe {
+  return withScale(image, r, (px / contentRect(image, r)[side]) * 100);
+}
+
+function coverage(image: ImageInfo, r: Recipe) {
+  const c = contentRect(image, r);
+  return [r.canvas.width / c.width, r.canvas.height / c.height].map((k) => k * 100);
+}
+
+/** The largest size up to 100% with nothing hanging off the Canvas, centred. */
+export const fitted = (image: ImageInfo, r: Recipe) => centred(image, scaledTo(r, Math.min(...coverage(image, r))));
+
+/** Covers the Canvas, but never past 100%, centred. */
+export const filled = (image: ImageInfo, r: Recipe) => centred(image, scaledTo(r, Math.max(...coverage(image, r))));
+
+// ---- Canvas (spec 6.1) ----
+
+/** The Canvas gets another size around its own centre, so the content keeps its place relative to that. */
+function resizedAround(image: ImageInfo, r: Recipe, canvas: CanvasSize): Recipe {
+  return keepCentre(image, r, { ...r, canvas });
+}
+
+const wholeSide = (px: number) => clamp(Math.round(px), 1, STICKER_SIDE);
+
+export const withCanvasSide = (image: ImageInfo, r: Recipe, side: Side, px: number) =>
+  resizedAround(image, r, { ...r.canvas, [side]: wholeSide(px) });
+
+export const squareCanvas = (image: ImageInfo, r: Recipe) => resizedAround(image, r, CANVAS_FOR.sticker);
+
+/** Dragging one edge: the content stays where it is relative to the opposite edge. */
+export function withDraggedEdge(r: Recipe, edge: Edge, px: number): Recipe {
+  const side = sideOf(edge);
+  const size = wholeSide(px);
+  const grown = size - r.canvas[side];
+  const next = { ...r, canvas: { ...r.canvas, [side]: size } };
+  return move(next, edge === "left" ? grown : 0, edge === "top" ? grown : 0);
+}
+
+/**
+ * The side held at 512. A Canvas that isn't square says so itself; for 512×512 it is whichever was
+ * locked last (spec 6.1).
+ */
+export function lockedSide(canvas: CanvasSize, last: Side): Side {
+  if (canvas.width === canvas.height) return last;
+  return canvas.width > canvas.height ? "width" : "height";
+}
+
+/** Shrinks the side that isn't 512 to the visible content; `null` when that changes nothing. */
+export function shrunkToContent(image: ImageInfo, r: Recipe, locked: Side): Recipe | null {
+  if (r.output === "packIcon") return null;
+  const d = drawnSize(image, r);
+  const span = (side: Side) => {
+    const at = r.placement[axisOf(side)];
+    const from = Math.max(0, at);
+    return { from, size: Math.min(r.canvas[side], at + d[side]) - from };
+  };
+  const [width, height] = [span("width"), span("height")];
+  if (width.size <= 0 || height.size <= 0) return null;
+  // Both sides of a 512×512 Canvas qualify: take the one with more empty space.
+  const square = r.canvas.width === r.canvas.height;
+  const side = square && width.size !== height.size ? (width.size < height.size ? "width" : "height") : otherSide(locked);
+  const { from, size } = side === "width" ? width : height;
+  if (size === r.canvas[side]) return null;
+  return move({ ...r, canvas: { ...r.canvas, [side]: size } }, side === "width" ? -from : 0, side === "height" ? -from : 0);
+}
+
+/** The other output with the edits kept: its own Canvas, the content the same way off its centre. */
+export const withOutput = (image: ImageInfo, r: Recipe, output: Output): Recipe => ({
+  ...resizedAround(image, r, CANVAS_FOR[output]),
+  output,
+});
+
+// ---- Tools ----
+
+/** Moves the content so that the pixels both rects show stay where they are. */
+function keepPixelsStill(from: PixelRect, to: PixelRect, next: Recipe): Recipe {
+  const k = next.placement.scalePercent / 100;
+  return move(next, Math.round((to.x - from.x) * k), Math.round((to.y - from.y) * k));
+}
+
+/** Trim on or off; the visible pixels don't move. */
+export function withTrim(image: ImageInfo, r: Recipe, trim: boolean): Recipe {
+  const next = { ...r, trim };
+  return keepPixelsStill(contentRect(image, r), contentRect(image, next), next);
+}
+
+/** The drawn content on the Canvas, in Canvas pixels. It bounds the crop box. */
+export function drawnRect(image: ImageInfo, r: Recipe): PixelRect {
+  return { x: r.placement.x, y: r.placement.y, ...drawnSize(image, r) };
+}
+
+/** The crop box as react-image-crop wants it: in screen pixels from the content's top-left corner. */
+export function boxToScreen(box: PixelRect, content: PixelRect, zoom: number): PixelRect {
+  return { x: (box.x - content.x) * zoom, y: (box.y - content.y) * zoom, width: box.width * zoom, height: box.height * zoom };
+}
+
+/**
+ * The library's box back in whole Canvas pixels, inside the content and at least 1 × 1. Each edge is rounded
+ * by itself, so dragging one side never moves the opposite one.
+ */
+export function boxFromScreen(crop: PixelRect, content: PixelRect, zoom: number): PixelRect {
+  // Float noise around a half would otherwise change the size of a box that is only being moved.
+  const edge = (v: number) => Math.round(Math.round((v / zoom) * 1e6) / 1e6);
+  const span = (at: number, size: number, from: number, room: number) => {
+    const start = clamp(from + edge(at), from, from + room - 1);
+    return { start, length: clamp(from + edge(at + size), start + 1, from + room) - start };
+  };
+  const h = span(crop.x, crop.width, content.x, content.width);
+  const v = span(crop.y, crop.height, content.y, content.height);
+  return { x: h.start, y: v.start, width: h.length, height: v.length };
+}
+
+/** Crops to `box` (whole Canvas pixels, inside the drawn content). Keeps Scale; the box stays in place (spec 6.4). */
+export function cropped(image: ImageInfo, r: Recipe, box: PixelRect): Recipe {
+  const c = contentRect(image, r);
+  const { x, y, scalePercent } = r.placement;
+  // The length is mapped by itself, so the drawn Crop is exactly the box's size: rounding both ends could
+  // lose a pixel below 100%. Drawn sizes are rounded, so both are kept inside the content.
+  const toSource = (v: number) => Math.round((v * 100) / scalePercent);
+  const span = (boxFrom: number, boxSize: number, at: number, from: number, size: number) => {
+    const length = clamp(toSource(boxSize), 1, size);
+    return { start: from + clamp(toSource(boxFrom - at), 0, size - length), length };
+  };
+  const h = span(box.x, box.width, x, c.x, c.width);
+  const v = span(box.y, box.height, y, c.y, c.height);
+  return placedAt({ ...r, crop: { x: h.start, y: v.start, width: h.length, height: v.length } }, box.x, box.y);
+}
+
+/** Removes the Crop; what it hid comes back around the visible pixels, which don't move. */
+export function uncropped(image: ImageInfo, r: Recipe): Recipe {
+  if (!r.crop) return r;
+  const next = { ...r, crop: null };
+  return keepPixelsStill(r.crop, contentRect(image, next), next);
+}
+
+export type Turn = "left" | "right" | "flipHorizontal" | "flipVertical";
+
+/**
+ * What each turn does: the quarter turns it adds, whether it mirrors, and where it takes a rect of the turned
+ * image of the given size.
+ */
+const TURN: Record<Turn, { turns: number; mirrors: boolean; rect: (r: PixelRect, size: Size) => PixelRect }> = {
+  left: { turns: 3, mirrors: false, rect: (r, { width }) => ({ x: r.y, y: width - r.x - r.width, width: r.height, height: r.width }) },
+  right: { turns: 1, mirrors: false, rect: (r, { height }) => turnRectRight(r, height) },
+  flipHorizontal: { turns: 0, mirrors: true, rect: (r, { width }) => mirrorRect(r, width) },
+  flipVertical: { turns: 2, mirrors: true, rect: (r, { height }) => ({ ...r, y: height - r.y - r.height }) },
+};
+
+/** Quarter turns come first and the mirror second, so a mirrored image turns the other way round. */
+function turnedOrientation({ quarterTurns, mirrored }: Orientation, turn: Turn): Orientation {
+  const { turns, mirrors } = TURN[turn];
+  return { quarterTurns: (quarterTurns + (mirrored ? 4 - turns : turns)) % 4, mirrored: mirrored !== mirrors };
+}
+
+/** Turns or flips the image with its Crop. The content keeps its centre and Scale; the Canvas stays (spec 6.6). */
+export function turnedImage(image: ImageInfo, r: Recipe, turn: Turn): Recipe {
+  const next: Recipe = {
+    ...r,
+    orientation: turnedOrientation(r.orientation, turn),
+    crop: r.crop && TURN[turn].rect(r.crop, orientedSize(image, r.orientation)),
+  };
+  return keepCentre(image, r, next);
+}
+
+/** Manual: the untouched Source Image at 100% on a full Canvas, centred (spec 3). */
+export function untouched(image: ImageInfo, r: Recipe): Recipe {
+  const placement: Placement = { scalePercent: 100, x: 0, y: 0 };
+  return centred(image, {
+    output: r.output,
+    frame: 0,
+    orientation: { quarterTurns: 0, mirrored: false },
+    crop: null,
+    enhance: { on: false, factor: "suggested" },
+    removeBackground: null,
+    trim: false,
+    canvas: CANVAS_FOR[r.output],
+    placement,
+  });
+}

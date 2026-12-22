@@ -1,0 +1,90 @@
+// Commands from the menu bar and the plain keys (spec 11), and the settings the View menu changes.
+import { useEffect } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type { MenuCommand } from "@/bindings/MenuCommand";
+import type { Settings } from "@/bindings/Settings";
+import { type Turn, turnedImage } from "./geometry";
+import { openWithDialog } from "./import";
+import { useEditor } from "./store";
+import { stepZoom, zoomTo } from "./view";
+
+/** Turns or flips the image. Works from the Suggestion too: changing it by hand is Adjust. */
+export function turn(how: Turn) {
+  const { cropBox, draft, commit } = useEditor.getState();
+  if (!cropBox && !draft) commit((r, image) => turnedImage(image, r, how));
+}
+
+/**
+ * In a box being typed in, Undo and Redo mean the typing. Such a box is marked `data-typing` (NumberBox); one
+ * that only has focus has nothing of its own to undo.
+ */
+export function undoOrRedo(which: "undo" | "redo") {
+  if (document.activeElement?.matches("[data-typing]")) document.execCommand(which);
+  else useEditor.getState()[which]();
+}
+
+const zoomStep = (direction: "in" | "out") => useEditor.getState().userView((v) => zoomTo(v, stepZoom(v.zoom, direction)));
+
+const COMMANDS: Record<MenuCommand, () => void> = {
+  open: () => void openWithDialog(),
+  undo: () => undoOrRedo("undo"),
+  redo: () => undoOrRedo("redo"),
+  rotateLeft: () => turn("left"),
+  rotateRight: () => turn("right"),
+  flipHorizontal: () => turn("flipHorizontal"),
+  flipVertical: () => turn("flipVertical"),
+  zoomFit: () => useEditor.getState().userView("fit"),
+  zoomActual: () => useEditor.getState().userView((v) => zoomTo(v, 1)),
+  zoomIn: () => zoomStep("in"),
+  zoomOut: () => zoomStep("out"),
+};
+
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
+/** Arrows nudge; Enter and Esc finish the Crop tool. Controls that use these keys themselves keep them. */
+export function onKeyDown(e: KeyboardEvent) {
+  const { cropBox, phase, loading, applyCrop, cancelCrop, nudge } = useEditor.getState();
+  if (e.defaultPrevented || loading || e.metaKey || e.ctrlKey || e.altKey) return;
+  const target = e.target instanceof Element ? e.target : null;
+  if (cropBox) {
+    const finish = e.key === "Escape" ? cancelCrop : e.key === "Enter" && !target?.closest("button") ? applyCrop : null;
+    // Else macOS also acts on the key: a beep, or leaving full screen.
+    if (finish) e.preventDefault();
+    finish?.();
+    return;
+  }
+  const arrow = ARROWS[e.key];
+  if (!arrow || phase !== "editing" || target?.closest("input, textarea, [data-slot=toggle-group]")) return;
+  e.preventDefault();
+  const px = e.shiftKey ? 10 : 1;
+  nudge(arrow[0] * px, arrow[1] * px);
+}
+
+export function useCommands() {
+  useEffect(() => {
+    const { setSettings, setNotice } = useEditor.getState();
+    invoke<Settings>("settings").then(setSettings, (e) => setNotice({ kind: "error", text: String(e) }));
+    const unlisten = [
+      listen<MenuCommand>("menu", ({ payload }) => {
+        if (!useEditor.getState().loading) COMMANDS[payload]();
+      }),
+      listen<Settings>("settings", ({ payload }) => setSettings(payload)),
+    ];
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      unlisten.forEach((p) => void p.then((stop) => stop()));
+    };
+  }, []);
+}
+
+// Development only: reload instead of swapping in place, for the reason given at the end of store.ts.
+if (import.meta.hot) {
+  import.meta.hot.accept(() => window.location.reload());
+}

@@ -1,7 +1,10 @@
 mod clipboard;
 mod import;
+mod menu;
 mod pipeline;
 mod recipe;
+mod scroll;
+mod settings;
 mod suggestion;
 mod worker;
 
@@ -9,13 +12,13 @@ use std::path::Path;
 
 use serde::Serialize;
 use tauri::ipc::Response;
-use tauri::menu::{Menu, MenuItem, MenuItemKind};
-use tauri::{AppHandle, Emitter, State, Wry};
+use tauri::{AppHandle, State};
 use ts_rs::TS;
 
 use clipboard::ClipboardContents;
 use pipeline::Source;
-use recipe::{Output, Recipe};
+use recipe::{Output, PixelRect, Recipe};
+use settings::Settings;
 use worker::Worker;
 
 /// Shown as the file name of a pasted image, and later its default save name (spec 4.1).
@@ -30,7 +33,9 @@ pub struct OpenedImage {
     pub file_name: String,
     pub width: u32,
     pub height: u32,
-    pub frame_count: u32,
+    /// What Trim keeps of each frame, before Orientation. The webview does its geometry with these, so it
+    /// never waits for a render to know the content's size. One entry per frame.
+    pub trim_boxes: Vec<PixelRect>,
     pub suggestions: Suggestions,
     /// Neutral notes for the notice strip.
     pub notes: Vec<String>,
@@ -54,13 +59,13 @@ async fn open(
     let shown_name = name.clone();
     let rx = worker.request_kept(move |pipeline| {
         let imported = import::decode(&name, extension.as_deref(), &read(&name)?)?;
-        let first = imported.frames[0].clone();
-        let content = pipeline::trim(&first);
+        let (width, height) = (imported.frames[0].width, imported.frames[0].height);
+        let trim_boxes: Vec<PixelRect> = imported.frames.iter().map(pipeline::trim_box).collect();
+        let content = trim_boxes[0];
         let suggest = |output| suggestion::suggest(content.width, content.height, output);
         let suggestions = Suggestions { sticker: suggest(Output::Sticker), pack_icon: suggest(Output::PackIcon) };
-        let frame_count = imported.frames.len() as u32;
         let id = pipeline.load(Source { frames: imported.frames });
-        Ok(OpenedImage { id, file_name: name, width: first.width, height: first.height, frame_count, suggestions, notes: imported.notes })
+        Ok(OpenedImage { id, file_name: name, width, height, trim_boxes, suggestions, notes: imported.notes })
     });
     worker::answer(rx).await.map_err(|e| if e == worker::PANICKED { format!("Can't open {shown_name}: the file is damaged.") } else { e })
 }
@@ -102,33 +107,25 @@ async fn render(worker: State<'_, Worker>, image_id: u32, recipe: Recipe) -> Res
     Ok(Response::new(bytes))
 }
 
-const MENU_OPEN: &str = "open";
-
-/// Tauri's default menu plus the app's own items. Edit › Paste stays the system one: it reaches the
-/// webview as a normal paste, which handles text boxes and images alike.
-fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
-    let menu = Menu::default(app)?;
-    for item in menu.items()? {
-        if let MenuItemKind::Submenu(submenu) = item
-            && submenu.text()? == "File" {
-                submenu.prepend(&MenuItem::with_id(app, MENU_OPEN, "Open…", true, Some("CmdOrCtrl+O"))?)?;
-            }
-    }
-    Ok(menu)
+#[tauri::command]
+fn settings(app: AppHandle) -> Settings {
+    settings::load(&app)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .menu(menu)
-        .on_menu_event(|app, event| {
-            if event.id() == MENU_OPEN {
-                let _ = app.emit("menu-open", ());
-            }
+        .plugin(tauri_plugin_store::Builder::default().build())
+        .setup(|app| {
+            menu::install(app.handle())?;
+            #[cfg(target_os = "macos")]
+            scroll::forward(app.handle().clone());
+            Ok(())
         })
+        .on_menu_event(|app, event| menu::on_event(app, &event))
         .manage(Worker::spawn())
-        .invoke_handler(tauri::generate_handler![open_file, clipboard_contents, open_clipboard_image, render])
+        .invoke_handler(tauri::generate_handler![open_file, clipboard_contents, open_clipboard_image, render, settings])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
