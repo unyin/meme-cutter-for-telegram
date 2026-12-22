@@ -60,15 +60,18 @@ The Suggestion is computed in Rust and returned as a Recipe. It is **not** re-ru
   3. Image data: opens as an image named 'Pasted image' (also its default save name).
   4. Text: notice 'Clipboard holds text, not an image'. Links are not downloaded.
   5. Anything else or empty: notice 'Clipboard has no image'.
-  - Clipboard access is clipboard-rs called directly from two Tauri commands: files first, then image data as PNG bytes in memory; Linux file URIs are percent-decoded. [TKT-11]
+  - Clipboard access is clipboard-rs called directly from two Tauri commands: files first, then the clipboard's own image bytes (PNG, else TIFF on macOS) in memory, read raw so an embedded colour profile survives; Linux file URIs are percent-decoded. [TKT-11]
   - Known limit: a GIF copied from a browser usually arrives as a single still.
+- With no image open, the Canvas area shows 'Drop a meme here, or paste one' and an **Open…** button. [TKT-23, user]
+- A drag that carries no file (often one from a browser or a chat) gets a note (section 7). [TKT-23, user]
+- The editor takes no input while an image loads, so an edit made meanwhile can't be lost. [TKT-23]
 - Any way in that would replace unsaved edits asks **'Discard changes?'** first (tauri-plugin-dialog).
 
 ### 4.2 Decoding [TKT-10, TKT-11]
 
 - Formats: whatever the `image` crate decodes: JPEG (.jpg/.jpeg/.jfif/.jpe), PNG, WebP, GIF, BMP, TIFF.
 - The format is read from the **file contents** (`image::ImageReader::with_guessed_format`), never from the extension. A wrong extension gets a neutral note: '<name> is really a WebP file. Opened anyway.' The JPEG extensions count as one format. Files are never renamed.
-- A failed decode never replaces the current image; the error goes in the notice strip (red).
+- A failed decode never replaces the current image; the error goes in the notice strip (red). That includes a decoder that crashes on a corrupt file: the worker catches it and carries on (so the release build must not use `panic = "abort"`). [TKT-23]
 - **Size limits** [TKT-1]: either side over 5120 px is rejected before anything else, with an error telling the user to shrink it. There is **no lower limit**: TKT-1's 52 px floor and its import-time upscale dialog are dropped. A small image opens like any other and stays at its own size unless Enhance enlarges it. [TKT-12]
 
 ### 4.3 Colour and orientation [TKT-10, TKT-11]
@@ -76,8 +79,9 @@ The Suggestion is computed in Rust and returned as a Recipe. It is **not** re-ru
 - EXIF orientation is applied silently on import. The upright pixels are the Source Image.
 - Everything is converted silently to sRGB with moxcms and saved with no profile. Untagged means sRGB. Display P3, Adobe RGB and other profiles convert silently.
 - **CMYK**:
-  - With an embedded profile: decode with zune-jpeg to CMYK, invert, convert with moxcms using that profile (matches ColorSync within a mean difference of 0.8). The `image` crate ignores embedded CMYK profiles, so it can't be used for this path.
-  - Without a profile: the `image` crate's simple formula.
+  - JPEG with an embedded profile: decode with zune-jpeg to CMYK, invert, convert with moxcms using that profile (matches ColorSync within a mean difference of 0.8). The `image` crate ignores embedded CMYK profiles, so it can't be used for this path.
+  - TIFF with an embedded profile: the same conversion, with the `tiff` crate giving the raw CMYK (TIFF stores 255 as full ink, so no inversion). Every TIFF's profile is read with `tiff` directly, because `image` drops a profile that is large next to the picture. [TKT-23, user] Known limit: planar CMYK and CMYK with alpha can't be decoded by `image`, so those files give an error.
+  - Without a usable profile: the `image` crate's simple formula.
   - No bundled CMYK profile.
   - Either way, a neutral note: 'Converted from CMYK to RGB. Colours may differ slightly.' No 'convert?' prompt: WebP/PNG can't hold CMYK and Telegram assumes sRGB.
 
@@ -86,6 +90,8 @@ The Suggestion is computed in Rust and returned as a Recipe. It is **not** re-ru
 - Frame 1 is used first.
 - A **Frame** section sits at the top of the inspector: slider, 'n of N', previous/next buttons, and the note 'Saves as a still image'. Its space is reserved for every image so nothing jumps.
 - Changing the frame keeps every edit (Orientation, Crop, Canvas, Placement, tools). It is one undo step. The Suggestion is not re-run.
+- Trim cuts each frame on its own, so in an animation with transparency the content can shift, or hang past the Canvas, when the frame changes. [TKT-23, user]
+- Decoded frames are kept in memory up to 1 GB; the rest are left out, with a note. A file that breaks part-way opens with the frames before the break, with a note. [TKT-23, user] Known limit: `image` can't open a cut-short WebP that declares EXIF or XMP (stored after the frames), or one cut within the first few bytes of a frame, so those give an error.
 
 ## 5. Editor screen
 
@@ -224,6 +230,8 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 
 ## 7. Notices (all in the notice strip)
 
+Several at once share the line, joined with ' · '.
+
 | Text | Kind | Source |
 |---|---|---|
 | 'Opened 1 of N' | note | several files dropped |
@@ -231,6 +239,9 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 | 'Converted from CMYK to RGB. Colours may differ slightly.' | note | CMYK import |
 | 'Clipboard holds text, not an image' | note | paste |
 | 'Clipboard has no image' | note | paste |
+| 'That drag has no file in it. Copy the image and paste it instead.' | note | drop |
+| 'Long animation: only the first N frames were loaded.' | note | import, over 1 GB of frames |
+| '<name> looks cut short: only N frames could be read.' | note | import, animation that breaks part-way or lacks its end marker |
 | decode error / too large (over 5120 px) | error | import |
 | 'No subject found' | note | Remove background |
 | 'Preparing text recognition (first time only)' | note | first Remove background |
@@ -329,7 +340,7 @@ decode → EXIF → sRGB → pick frame → Orientation → Crop → Enhance →
 
 ### 13.5 Threading
 
-- **One background worker** runs every Rust job: renders, tool runs, Save encodes. It has a **latest-request-only slot**, so the UI never freezes and stale work never runs. Single-threaded, so the cache needs no locks.
+- **One background worker** runs every Rust job: renders, tool runs, Save encodes. It has a **latest-request-only slot** for renders, so the UI never freezes and stale work never runs. Jobs that must not be lost (imports, later saves) wait in a queue of their own that goes first. [TKT-23] Single-threaded, so the cache needs no locks.
 - Why one worker: tools sit before resize in the pipeline, so a second render worker would either wait anyway or show un-enhanced pixels and then re-render (a visible double change).
 - The Save dialog's two encodes run in parallel.
 - The Enhance model download runs as its own helper process with streamed progress, never on the worker.
@@ -371,7 +382,7 @@ Standing rule: existing libraries first. Each piece below exists because no main
 | Resize / place / compose glue | ~40 | Joins fast_image_resize to the Canvas model | TKT-11 |
 | RGBA over IPC | ~30 | Tauri gives the transport; this is the two ends | TKT-11 |
 | WebP step-down + PNG 'Too large' guard | ~20 | No crate does "smallest quality that fits N bytes" | TKT-3, TKT-11 |
-| CMYK embedded-profile path | ~30 | `image` ignores CMYK profiles; joins zune-jpeg to moxcms | TKT-11 |
+| CMYK embedded-profile path (JPEG and TIFF) | ~55 | `image` ignores CMYK profiles; joins zune-jpeg and tiff to moxcms | TKT-11, TKT-23 |
 | Clipboard commands | ~35 | clipboard-rs is the library; this is the Cmd+V order | TKT-10, TKT-11 |
 | Nudge pause/resume | ~15 | zundo provides pause/resume; this times it | TKT-11 |
 | Caps-driven button states | ~20 | App-specific | TKT-11 |
@@ -391,7 +402,7 @@ Standing rule: existing libraries first. Each piece below exists because no main
 
 ## 17. Testing
 
-- **Test set**: `.scratch/sticker-editor/test-set/` (images gitignored, local to the user's Mac; `README.md` maps each file to its case; `make_test_set.py` rebuilds `derived/`). 4 real memes plus 13 derived cases: tiny, huge, very wide, very tall, transparent edges, white border, .jfif, EXIF orientation 6, profile-less CMYK, CMYK with an embedded FOGRA39L profile, Display P3, animated GIF, animated WebP. [TKT-6]
+- **Test set**: `.scratch/sticker-editor/test-set/` (images gitignored, local to the user's Mac; `README.md` maps each file to its case; `make_test_set.py` rebuilds `derived/`). 4 real memes plus 14 derived cases: tiny, huge, very wide, very tall, transparent edges, white border, .jfif, EXIF orientation 6, profile-less CMYK, CMYK with an embedded FOGRA39L profile (JPEG and TIFF), Display P3, animated GIF, animated WebP. [TKT-6]
 - **Worst-case test**: lossy WebP at its lowest quality on a worst-case image stays under the cap. [TKT-10, TKT-11]
 - **Bot-test files**: `.scratch/sticker-editor/bot-test/` (TKT-7) show what the live bot accepted.
 - **Telegram rule tests** (Rust): every test-set image goes through Suggestion, encode (WebP and PNG, Sticker and Pack Icon), then decode, and the test checks exact dimensions, format, byte cap and no animation. The rules hold by construction, so these tests catch only our own bugs (a rounding slip giving 511×512, a byte count taken too early, an animated-WebP header). There is no in-app check at save time. [TKT-12]

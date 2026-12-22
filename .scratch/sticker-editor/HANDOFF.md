@@ -1,6 +1,6 @@
 # Handoff: Meme Cutter build
 
-Last session: 2026-12-22. The probe (TKT-13) and the app skeleton (TKT-17) are completed. Import (TKT-23) is built and its subtasks are completed; the ticket stays in progress until the user has tried the native parts by hand (real drop, Cmd+O picker, Cmd+V, the 'Discard changes?' dialog).
+Last session: 2026-12-22. The probe (TKT-13) and the app skeleton (TKT-17) are completed. Import (TKT-23) is built, its subtasks are completed and `review-cycle` converged after 4 rounds; the ticket stays in progress until the user has tried the native parts by hand (real drop, Cmd+O picker, Cmd+V, the 'Discard changes?' dialog).
 
 ## Start the next session here
 
@@ -12,7 +12,7 @@ Last session: 2026-12-22. The probe (TKT-13) and the app skeleton (TKT-17) are c
 
 - Run: `bun install`, then `bun tauri dev`. Tests: `bun run test` (bun tests in `src/`, then `cargo test`). After changing a Rust type with `#[ts(export)]`: `bun run bindings` (writes `src/bindings/`, committed).
 - Rust, import (`src-tauri/src/`): `import.rs` (bytes → upright sRGB frames + notes), `clipboard.rs` (what Cmd+V finds), `suggestion.rs` (the Suggestion for each output), `lib.rs` (commands `open_file`, `clipboard_contents`, `open_clipboard_image`, `render`; the File › Open… menu item).
-- Rust, core: `recipe.rs` (the Recipe, ts-rs), `pipeline.rs` (stage order + per-stage cache; Orientation, Crop, Enhance, Remove background are pass-throughs marked with their ticket), `worker.rs` (one worker: `request` is the latest-only slot for renders, `request_kept` is for jobs that must not be dropped, such as imports and later saves).
+- Rust, core: `recipe.rs` (the Recipe, ts-rs), `pipeline.rs` (stage order + per-stage cache; Orientation, Crop, Enhance, Remove background are pass-throughs marked with their ticket), `worker.rs` (one worker: `request` is the latest-only slot for renders, `request_kept` is for jobs that must not be dropped, such as imports and later saves; a job that panics answers with an error and the worker carries on, so never set `panic = "abort"`).
 - Webview (`src/editor/`): `import.ts` (drop, Open…, paste, 'Discard changes?'), `store.ts` (zustand + zundo, only the Recipe is history; `hasEdits` = the Recipe is not one of the two Suggestions), `pixels.ts` (RGBA reply → canvas), `CanvasView.tsx` (Konva), `Shell.tsx` (toolbar, inspector, Suggestion bar, notice strip).
 - `render` names the image id it is for, so a late render can never draw the wrong image. `CanvasView` keeps the old bitmap with the Recipe it was made for until the new pixels arrive.
 - Manual still only opens the inspector (same as Adjust). Its reset to the untouched image (100%, centred on 512×512 or 100×100, as in the prototype) is TKT-29.
@@ -46,6 +46,11 @@ Last session: 2026-12-22. The probe (TKT-13) and the app skeleton (TKT-17) are c
 - When the user decides something, save it as a `-a user` comment straight away.
 - Before marking a milestone completed: check its "Done when", add a summary comment, update `LIBRARIES.md` for any library added or changed (with version), and update this file. Commit; push only when the user says so (typing `/session-end` counts).
 
+## Before the user tests by hand
+
+- Always run `review-cycle` until it converges first, then hand over a short manual checklist (user rule, 2026-12-22). Models the user set: reviewers Opus at medium effort, fixes Sonnet at high effort.
+- Don't edit code while the user has the app open: live reload resets their session.
+
 ## How the user likes decisions asked
 
 The global `decision-round` skill (in `~/.claude/skills/`, not in this repo) holds the format and the check against earlier decisions. Specific to this project:
@@ -72,6 +77,6 @@ The global `decision-round` skill (in `~/.claude/skills/`, not in this repo) hol
 
 - `.scratch/sticker-editor/spec.md` (the build spec), `GLOSSARY.md`, `LIBRARIES.md`, `docs/agents/issue-tracker.md`.
 - `.scratch/sticker-editor/research/`: cited notes behind the decisions; `tkt-8-probe/` is the Swift probe (TKT-13 added its `chain` command; outputs and viewer in `test-set/tkt13-output/`, gitignored); `tkt-11-facts.md` has the encoder benchmarks.
-- `.scratch/sticker-editor/test-set/`: 4 real memes plus 13 derived edge cases (images gitignored, local to this Mac). `README.md` maps each file to its case; `make_test_set.py` rebuilds `derived/`.
+- `.scratch/sticker-editor/test-set/`: 4 real memes plus 14 derived edge cases (images gitignored, local to this Mac). `README.md` maps each file to its case; `make_test_set.py` rebuilds `derived/`.
 - `.scratch/sticker-editor/bot-test/`: the files from the live @stickers test (TKT-7).
 - Prototype: `git switch prototype/tkt-9-editor`, then `cd .scratch/sticker-editor/prototype-editor && bun install && bun dev`, open http://localhost:5199/?variant=A.

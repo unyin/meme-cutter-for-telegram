@@ -3,9 +3,10 @@
 //! It owns the Pipeline, so the cache needs no locks. Renders wait in a single slot: a new one replaces
 //! one that has not started yet, and the replaced job answers `SUPERSEDED`. So the UI never waits on
 //! stale work. Jobs that must not be lost (an import) wait in a queue of their own, which goes first.
-//! A job that has started always finishes.
+//! A job that has started always finishes; one that panics answers `PANICKED` and the worker carries on.
 
 use std::collections::VecDeque;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::thread;
 
@@ -13,6 +14,8 @@ use crate::pipeline::Pipeline;
 
 /// The error a replaced job answers with. The webview ignores it.
 pub const SUPERSEDED: &str = "superseded";
+/// The error a job that panicked answers with. An import words it for its file.
+pub const PANICKED: &str = "Something went wrong while processing the image.";
 
 struct Job {
     run: Box<dyn FnOnce(&mut Pipeline) + Send>,
@@ -25,16 +28,16 @@ struct Waiting {
     latest: Option<Job>,
 }
 
-type Slot = Arc<(Mutex<Waiting>, Condvar)>;
+type Shared = Arc<(Mutex<Waiting>, Condvar)>;
 
 pub struct Worker {
-    slot: Slot,
+    shared: Shared,
 }
 
 impl Worker {
     pub fn spawn() -> Self {
-        let slot: Slot = Arc::default();
-        let theirs = Arc::clone(&slot);
+        let shared: Shared = Arc::default();
+        let theirs = Arc::clone(&shared);
         thread::Builder::new()
             .name("pixel-worker".into())
             .spawn(move || {
@@ -42,12 +45,12 @@ impl Worker {
                 let (lock, ready) = &*theirs;
                 loop {
                     let job = {
-                        let mut pending = lock.lock().unwrap();
+                        let mut waiting = lock.lock().unwrap();
                         loop {
-                            let next = pending.kept.pop_front().or_else(|| pending.latest.take());
+                            let next = waiting.kept.pop_front().or_else(|| waiting.latest.take());
                             match next {
                                 Some(job) => break job,
-                                None => pending = ready.wait(pending).unwrap(),
+                                None => waiting = ready.wait(waiting).unwrap(),
                             }
                         }
                     };
@@ -55,7 +58,7 @@ impl Worker {
                 }
             })
             .expect("could not start the pixel worker");
-        Worker { slot }
+        Worker { shared }
     }
 
     /// Queues `f`, replacing any `request` that has not started. The receiver gets `f`'s result or `SUPERSEDED`.
@@ -64,7 +67,7 @@ impl Worker {
         f: impl FnOnce(&mut Pipeline) -> Result<T, String> + Send + 'static,
     ) -> mpsc::Receiver<Result<T, String>> {
         let (job, rx) = job(f);
-        let (lock, ready) = &*self.slot;
+        let (lock, ready) = &*self.shared;
         let replaced = lock.lock().unwrap().latest.replace(job);
         ready.notify_one();
         if let Some(old) = replaced {
@@ -79,7 +82,7 @@ impl Worker {
         f: impl FnOnce(&mut Pipeline) -> Result<T, String> + Send + 'static,
     ) -> mpsc::Receiver<Result<T, String>> {
         let (job, rx) = job(f);
-        let (lock, ready) = &*self.slot;
+        let (lock, ready) = &*self.shared;
         lock.lock().unwrap().kept.push_back(job);
         ready.notify_one();
         rx
@@ -96,7 +99,10 @@ fn job<T: Send + 'static>(f: impl FnOnce(&mut Pipeline) -> Result<T, String> + S
     let tx_superseded = tx.clone();
     let job = Job {
         run: Box::new(move |p| {
-            let _ = tx.send(f(p));
+            // A decoder can panic on a corrupt file. The Pipeline is still sound afterwards: `render` caches a
+            // stage only once it has succeeded, and an import calls `load` only after everything that can fail.
+            let result = catch_unwind(AssertUnwindSafe(|| f(p))).unwrap_or_else(|_| Err(PANICKED.into()));
+            let _ = tx.send(result);
         }),
         supersede: Box::new(move || {
             let _ = tx_superseded.send(Err(SUPERSEDED.into()));
@@ -115,6 +121,17 @@ mod tests {
     fn runs_a_job() {
         let w = Worker::spawn();
         assert_eq!(w.request(|_| Ok(7)).recv().unwrap(), Ok(7));
+    }
+
+    #[test]
+    fn a_panicking_job_answers_with_an_error_and_the_worker_carries_on() {
+        let w = Worker::spawn();
+        let crash = |_: &mut Pipeline| -> Result<i32, String> { panic!("a job that panics, on purpose") };
+        let wait = |rx: mpsc::Receiver<Result<i32, String>>| rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(wait(w.request(crash)), Err(PANICKED.to_string()));
+        assert_eq!(wait(w.request(|_| Ok(1))), Ok(1));
+        assert_eq!(wait(w.request_kept(crash)), Err(PANICKED.to_string()));
+        assert_eq!(wait(w.request_kept(|_| Ok(2))), Ok(2));
     }
 
     #[test]

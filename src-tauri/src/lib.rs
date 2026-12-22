@@ -51,6 +51,7 @@ async fn open(
     extension: Option<String>,
     read: impl FnOnce(&str) -> Result<Vec<u8>, String> + Send + 'static,
 ) -> Result<OpenedImage, String> {
+    let shown_name = name.clone();
     let rx = worker.request_kept(move |pipeline| {
         let imported = import::decode(&name, extension.as_deref(), &read(&name)?)?;
         let first = imported.frames[0].clone();
@@ -61,7 +62,7 @@ async fn open(
         let id = pipeline.load(Source { frames: imported.frames });
         Ok(OpenedImage { id, file_name: name, width: first.width, height: first.height, frame_count, suggestions, notes: imported.notes })
     });
-    worker::answer(rx).await
+    worker::answer(rx).await.map_err(|e| if e == worker::PANICKED { format!("Can't open {shown_name}: the file is damaged.") } else { e })
 }
 
 #[tauri::command]
@@ -130,4 +131,20 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![open_file, clipboard_contents, open_clipboard_image, render])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::import::tests::{webp, webp_that_panics};
+
+    #[test]
+    fn a_decoder_panic_is_an_import_error_and_keeps_the_open_image() {
+        let worker = Worker::spawn();
+        let import = |name: &str, bytes: Vec<u8>| tauri::async_runtime::block_on(open(&worker, name.into(), None, move |_| Ok(bytes)));
+        let first = import("good.webp", webp(2)).unwrap();
+        assert_eq!(import("bad.webp", webp_that_panics()).err().unwrap(), "Can't open bad.webp: the file is damaged.");
+        let still_open = worker.request_kept(|p| Ok(p.image_id())).recv().unwrap();
+        assert_eq!(still_open, Ok(first.id));
+    }
 }

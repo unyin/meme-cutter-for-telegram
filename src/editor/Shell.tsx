@@ -1,15 +1,28 @@
 // Layout A shell (spec 5): top toolbar, bottom Suggestion bar with the notice strip, right inspector.
 // Every element that updates has a fixed size; only its contents change.
+import type { ComponentProps } from "react";
 import { ChevronLeft, ChevronRight, Redo2, Undo2, X } from "lucide-react";
 import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type { Output } from "@/bindings/Output";
 import { INSPECTOR_WIDTH } from "./CanvasView";
 import { useEditor } from "./store";
+
+/** An icon-only Button: `label` is both its accessible name and its tooltip. */
+function IconButton({ label, ...props }: ComponentProps<typeof Button> & { label: string }) {
+  return (
+    // Disabling the tooltip too closes one left open on a button that has just become disabled.
+    <Tooltip disabled={props.disabled}>
+      <TooltipTrigger render={<Button aria-label={label} {...props} />} />
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
 
 export function Toolbar() {
   const fileName = useEditor((s) => s.image?.fileName ?? "");
@@ -43,12 +56,12 @@ export function Toolbar() {
         <ToggleGroupItem value="packIcon" className="w-24">Pack Icon</ToggleGroupItem>
       </ToggleGroup>
       <div className="flex-1" />
-      <Button variant="ghost" size="icon" aria-label="Undo" disabled={!canUndo} onClick={() => undo()}>
+      <IconButton variant="ghost" size="icon" label="Undo" disabled={!canUndo} onClick={() => undo()}>
         <Undo2 />
-      </Button>
-      <Button variant="ghost" size="icon" aria-label="Redo" disabled={!canRedo} onClick={() => redo()}>
+      </IconButton>
+      <IconButton variant="ghost" size="icon" label="Redo" disabled={!canRedo} onClick={() => redo()}>
         <Redo2 />
-      </Button>
+      </IconButton>
       <Button variant="ghost" size="sm" disabled={!editing} onClick={revertToSuggestion}>
         Revert to Suggestion
       </Button>
@@ -72,9 +85,9 @@ function FrameSection() {
   return (
     <>
       <div className="flex items-center gap-2">
-        <Button variant="outline" size="icon-sm" aria-label="Previous frame" disabled={frame === 0} onClick={() => setFrame(frame - 1)}>
+        <IconButton variant="outline" size="icon-sm" label="Previous frame" disabled={frame === 0} onClick={() => setFrame(frame - 1)}>
           <ChevronLeft />
-        </Button>
+        </IconButton>
         <Slider
           aria-label="Frame"
           className="flex-1"
@@ -85,9 +98,9 @@ function FrameSection() {
           onValueChange={(v) => previewFrame(Array.isArray(v) ? v[0] : v)}
           onValueCommitted={(v) => setFrame(Array.isArray(v) ? v[0] : v)}
         />
-        <Button variant="outline" size="icon-sm" aria-label="Next frame" disabled={frame >= count - 1} onClick={() => setFrame(frame + 1)}>
+        <IconButton variant="outline" size="icon-sm" label="Next frame" disabled={frame >= count - 1} onClick={() => setFrame(frame + 1)}>
           <ChevronRight />
-        </Button>
+        </IconButton>
         <span className={cn("w-20 text-right text-sm whitespace-nowrap tabular-nums", !animated && "text-muted-foreground")}>
           {frame + 1} of {count}
         </span>
@@ -141,9 +154,9 @@ function NoticeStrip() {
         <>
           <span title={notice.text} className={cn("truncate", notice.kind === "error" ? "text-destructive" : "text-muted-foreground")}>{notice.text}</span>
           {notice.kind === "note" && (
-            <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={() => setNotice(null)}>
+            <IconButton variant="ghost" size="icon-xs" label="Dismiss" onClick={() => setNotice(null)}>
               <X />
-            </Button>
+            </IconButton>
           )}
         </>
       )}

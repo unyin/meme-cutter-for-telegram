@@ -2,13 +2,15 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { CanvasView } from "@/editor/CanvasView";
 import { useImport } from "@/editor/import";
 import { Inspector, SuggestionBar, Toolbar } from "@/editor/Shell";
+import { useEditor } from "@/editor/store";
 
 export default function App() {
   useImport();
+  const loading = useEditor((s) => s.loading);
 
   return (
     <TooltipProvider>
-      <div className="flex h-screen flex-col bg-background text-foreground select-none">
+      <div inert={loading} className="flex h-screen flex-col bg-background text-foreground select-none">
         <Toolbar />
         <main className="relative min-h-0 flex-1">
           <CanvasView />

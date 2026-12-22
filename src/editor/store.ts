@@ -2,6 +2,7 @@
 // (the open image, the phase, the notice) is UI state outside the history.
 import { create } from "zustand";
 import { temporal } from "zundo";
+import type { CanvasSize } from "@/bindings/CanvasSize";
 import type { OpenedImage } from "@/bindings/OpenedImage";
 import type { Output } from "@/bindings/Output";
 import type { Recipe } from "@/bindings/Recipe";
@@ -11,7 +12,8 @@ export type Notice = { kind: "error" | "note"; text: string };
 /** 'suggestion': the Suggestion is shown, inspector hidden. 'editing': after Manual or Adjust, inspector always open. */
 export type Phase = "suggestion" | "editing";
 
-const CANVAS_FOR: Record<Output, { width: number; height: number }> = {
+/** The same sizes as STICKER_SIDE and PACK_ICON_SIDE in src-tauri/src/suggestion.rs. */
+const CANVAS_FOR: Record<Output, CanvasSize> = {
   sticker: { width: 512, height: 512 },
   packIcon: { width: 100, height: 100 },
 };
@@ -23,6 +25,8 @@ type EditorState = {
   notice: Notice | null;
   /** The frame shown while the Frame slider is dragged; releasing it commits (one undo step). */
   draftFrame: number | null;
+  /** True while an image is being loaded; the UI is inert, so no edit can be made and then lost. */
+  loading: boolean;
   /** A new image: always its Sticker Suggestion (spec 3), history cleared (spec 8: one history per image). */
   openImage: (image: OpenedImage) => void;
   /** One committed change = one undo step. */
@@ -37,11 +41,15 @@ type EditorState = {
   /** Changes only the frame, so every edit stays (spec 4.4). */
   setFrame: (frame: number) => void;
   setNotice: (notice: Notice | null) => void;
+  setLoading: (loading: boolean) => void;
 };
 
-/** Whether replacing the image would lose work: anything but a Suggestion as it came. */
+/** Whether replacing the image would lose work: anything but a Suggestion, compared by value. */
 export function hasEdits({ image, recipe }: Pick<EditorState, "image" | "recipe">): boolean {
-  return image !== null && recipe !== image.suggestions.sticker && recipe !== image.suggestions.packIcon;
+  if (!image) return false;
+  // Every change spreads the old Recipe, so the key order, and with it the JSON, stays the same.
+  const now = JSON.stringify(recipe);
+  return now !== JSON.stringify(image.suggestions.sticker) && now !== JSON.stringify(image.suggestions.packIcon);
 }
 
 export const useEditor = create<EditorState>()(
@@ -52,24 +60,26 @@ export const useEditor = create<EditorState>()(
       phase: "suggestion",
       notice: null,
       draftFrame: null,
+      loading: false,
       openImage: (image) => {
         set({ image, recipe: image.suggestions.sticker, phase: "suggestion", draftFrame: null });
         useEditor.temporal.getState().clear();
       },
       commit: (change) => set((s) => (s.recipe ? { recipe: change(s.recipe) } : {})),
       startEditing: () => set({ phase: "editing" }),
-      revertToSuggestion: () => 
+      revertToSuggestion: () =>
         set((s) => (s.image && s.recipe ? { recipe: s.image.suggestions[s.recipe.output], phase: "suggestion" } : {})),
       setOutput: (output) =>
         set((s) => {
           if (!s.image || !s.recipe || s.recipe.output === output) return {};
-          if (s.phase === "suggestion") return { recipe: s.image.suggestions[output] };
+          if (!hasEdits(s)) return { recipe: s.image.suggestions[output] };
           return { recipe: { ...s.recipe, output, canvas: CANVAS_FOR[output] } };
         }),
       previewFrame: (draftFrame) => set({ draftFrame }),
       setFrame: (frame) =>
         set((s) => ({ draftFrame: null, ...(s.recipe && s.recipe.frame !== frame ? { recipe: { ...s.recipe, frame } } : {}) })),
       setNotice: (notice) => set({ notice }),
+      setLoading: (loading) => set({ loading }),
     }),
     {
       limit: 100,
@@ -80,3 +90,9 @@ export const useEditor = create<EditorState>()(
     },
   ),
 );
+
+// Development only: swapping this module in place would leave the drop and paste listeners on the old
+// store, so images would open into a copy nobody sees. Reload the page instead.
+if (import.meta.hot) {
+  import.meta.hot.accept(() => window.location.reload());
+}

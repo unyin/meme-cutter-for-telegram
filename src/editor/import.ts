@@ -9,8 +9,6 @@ import type { ClipboardContents } from "@/bindings/ClipboardContents";
 import type { OpenedImage } from "@/bindings/OpenedImage";
 import { hasEdits, useEditor } from "./store";
 
-const EXTENSIONS = ["jpg", "jpeg", "jfif", "jpe", "png", "webp", "gif", "bmp", "tif", "tiff"];
-
 let busy = false;
 
 /** Runs one import at a time; whatever arrives while one is under way (or its dialog is open) is ignored. */
@@ -36,8 +34,9 @@ async function replaceImage(load: () => Promise<OpenedImage>, notes: string[] = 
     });
     if (!discard) return;
   }
-  const image = await load();
-  const { openImage, setNotice } = useEditor.getState();
+  const { openImage, setNotice, setLoading } = useEditor.getState();
+  setLoading(true);
+  const image = await load().finally(() => setLoading(false));
   openImage(image);
   const text = [...notes, ...image.notes].join(" · ");
   setNotice(text ? { kind: "note", text } : null);
@@ -49,11 +48,13 @@ function openFirst(paths: string[]) {
 }
 
 export const dropFiles = (paths: string[]) => oneAtATime(async () => {
-  if (paths.length > 0) await openFirst(paths);
+  if (paths.length > 0) return openFirst(paths);
+  // Images dragged out of a browser or a chat often carry no file.
+  useEditor.getState().setNotice({ kind: "note", text: "That drag has no file in it. Copy the image and paste it instead." });
 });
 
 export const openWithDialog = () => oneAtATime(async () => {
-  const path = await open({ multiple: false, directory: false, filters: [{ name: "Images", extensions: EXTENSIONS }] });
+  const path = await open({ multiple: false, directory: false });
   if (path) await openFirst([path]);
 });
 
@@ -101,4 +102,9 @@ export function useImport() {
       unlisten.forEach((p) => void p.then((stop) => stop()));
     };
   }, []);
+}
+
+// Development only: reload instead of swapping in place, for the reason given at the end of store.ts.
+if (import.meta.hot) {
+  import.meta.hot.accept(() => window.location.reload());
 }

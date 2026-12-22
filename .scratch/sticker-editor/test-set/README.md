@@ -21,7 +21,7 @@ uv run make_test_set.py .
 
 | File | Case |
 |---|---|
-| `tiny-40px.png` | Under the 52px minimum |
+| `tiny-40px.png` | Very small (40 px): stays at its own size |
 | `huge-5600x7000.jpg` | Over the 5120px maximum |
 | `very-wide-1039x140.jpg` | Very wide (about 7:1) |
 | `very-tall-120x1280.jpg` | Very tall (about 1:11) |
@@ -31,6 +31,7 @@ uv run make_test_set.py .
 | `exif-orientation-6.jpg` | Pixels stored sideways with EXIF Orientation 6 (phone photo); must display upright |
 | `cmyk.jpg` | CMYK JPEG with no profile |
 | `cmyk-fogra39.jpg` | CMYK JPEG with an embedded profile (colord's FOGRA39L, downloaded from Debian's `colord-data` into `profiles/`) |
+| `cmyk-fogra39.tiff` | CMYK TIFF (LZW) with the same embedded FOGRA39L profile |
 | `display-p3.png` | Pixels converted to Display P3 with the P3 ICC profile embedded |
 | `animated.gif` | Animated GIF, 6 frames |
 | `animated.webp` | Animated WebP, 6 frames |

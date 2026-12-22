@@ -74,6 +74,7 @@ if not fogra.exists():
 cmyk_profile = ImageCms.getOpenProfile(str(fogra))
 profiled = ImageCms.profileToProfile(busy, srgb, cmyk_profile, outputMode="CMYK")
 profiled.save(out / "cmyk-fogra39.jpg", quality=95, icc_profile=cmyk_profile.tobytes())
+profiled.save(out / "cmyk-fogra39.tiff", compression="tiff_lzw", icc_profile=cmyk_profile.tobytes())
 
 # Animated: 6 frames panning across the tweet meme
 frames = [tweet.crop((0, 300 + i * 40, 1080, 300 + i * 40 + 560)).resize((540, 280)) for i in range(6)]

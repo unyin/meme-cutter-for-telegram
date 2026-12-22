@@ -8,6 +8,8 @@ let picked: string | null = null;
 let discard = false;
 let clipboard: ClipboardContents = { kind: "nothing" };
 let notes: string[] = [];
+/** A load waits on this, so a test can look at the editor while it is pending. */
+let gate: Promise<void> | undefined;
 
 const recipe: Recipe = {
   output: "sticker",
@@ -30,6 +32,7 @@ mock.module("@tauri-apps/api/core", () => ({
     calls.push(command);
     if (command === "clipboard_contents") return clipboard;
     if (command === "open_clipboard_image") return opened("Pasted image");
+    await gate;
     if (args?.path === "broken.png") throw "Can't open broken.png";
     return opened(args!.path);
   },
@@ -51,8 +54,8 @@ const fileName = () => useEditor.getState().image?.fileName;
 const notice = () => useEditor.getState().notice;
 
 beforeEach(() => {
-  useEditor.setState({ image: null, recipe: null, phase: "suggestion", notice: null, draftFrame: null });
-  [calls, picked, discard, clipboard, notes] = [[], null, false, { kind: "nothing" }, []];
+  useEditor.setState({ image: null, recipe: null, phase: "suggestion", notice: null, draftFrame: null, loading: false });
+  [calls, picked, discard, clipboard, notes, gate] = [[], null, false, { kind: "nothing" }, [], undefined];
 });
 
 test("several files dropped: the first opens, and the notes share the one line", async () => {
@@ -62,6 +65,13 @@ test("several files dropped: the first opens, and the notes share the one line",
   expect(notice()).toEqual({ kind: "note", text: "Opened 1 of 3 · a.png is really a WebP file. Opened anyway." });
 });
 
+test("a drag without a file says so and keeps the open image", async () => {
+  await dropFiles(["a.png"]);
+  await dropFiles([]);
+  expect(fileName()).toBe("a.png");
+  expect(notice()?.text).toBe("That drag has no file in it. Copy the image and paste it instead.");
+});
+
 test("a failed import keeps the open image and its edits", async () => {
   await dropFiles(["a.png"]);
   const before = useEditor.getState();
@@ -69,6 +79,19 @@ test("a failed import keeps the open image and its edits", async () => {
   expect(useEditor.getState().image).toBe(before.image);
   expect(useEditor.getState().recipe).toBe(before.recipe);
   expect(notice()).toEqual({ kind: "error", text: "Can't open broken.png" });
+});
+
+test("the editor is loading only while a load is pending, whether it succeeds or fails", async () => {
+  for (const path of ["a.png", "broken.png"]) {
+    let release!: () => void;
+    gate = new Promise((resolve) => (release = resolve));
+    const done = dropFiles([path]);
+    expect(useEditor.getState().loading).toBe(true);
+    release();
+    await done;
+    expect(useEditor.getState().loading).toBe(false);
+  }
+  expect(notice()?.kind).toBe("error");
 });
 
 test("'Discard changes?' is asked only when there are edits, and Cancel keeps them", async () => {

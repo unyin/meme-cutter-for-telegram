@@ -2042,6 +2042,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tiff",
  "ts-rs",
  "zune-jpeg",
 ]

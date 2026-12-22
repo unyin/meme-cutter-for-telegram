@@ -91,6 +91,36 @@ test("switching the output shows its Suggestion, but keeps the edits once there 
   expect(useEditor.getState().recipe).toBe(sticker);
 });
 
+test("after Adjust with no edits, switching the output shows its Suggestion and keeps the inspector open", () => {
+  const ed = useEditor.getState();
+  ed.openImage(image);
+  ed.startEditing();
+  ed.setOutput("packIcon");
+  expect(useEditor.getState().recipe).toBe(packIcon);
+  ed.setOutput("sticker");
+  expect(useEditor.getState().recipe).toBe(sticker);
+  expect(hasEdits(useEditor.getState())).toBe(false);
+  expect(useEditor.getState().phase).toBe("editing");
+});
+
+test("a change that is changed back is not an edit", () => {
+  const ed = useEditor.getState();
+  ed.openImage(image);
+  ed.startEditing();
+  ed.setFrame(1);
+  ed.setFrame(0);
+  expect(useEditor.getState().recipe).not.toBe(sticker);
+  expect(hasEdits(useEditor.getState())).toBe(false);
+  ed.setOutput("packIcon");
+  expect(useEditor.getState().recipe).toBe(packIcon);
+  useEditor.temporal.getState().undo();
+  useEditor.temporal.getState().undo();
+  expect(useEditor.getState().recipe?.frame).toBe(1);
+  expect(hasEdits(useEditor.getState())).toBe(true);
+  useEditor.getState().revertToSuggestion();
+  expect(useEditor.getState().recipe).toBe(sticker);
+});
+
 test("a new image always opens as a Sticker, even after a Pack Icon", () => {
   const ed = useEditor.getState();
   ed.openImage(image);
