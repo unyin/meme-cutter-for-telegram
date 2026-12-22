@@ -1,11 +1,11 @@
 # Handoff: Meme Cutter build
 
-Last session: 2026-12-22. The probe (TKT-13) and the app skeleton (TKT-17) are completed. Import (TKT-23) is built, its subtasks are completed and `review-cycle` converged after 4 rounds; the ticket stays in progress until the user has tried the native parts by hand (real drop, Cmd+O picker, Cmd+V, the 'Discard changes?' dialog).
+Last session: 2026-12-22. The probe (TKT-13) and the app skeleton (TKT-17) are completed. Import (TKT-23) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed. Next is the Editor (TKT-29).
 
 ## Start the next session here
 
 1. Run the `session-start` skill: it handles the board, checks these notes against git and Trekker, and briefs the user on the next ticket.
-2. `trekker ready`: pick the ticket the user names, else the lowest id. **TKT-29** (Editor) unblocks once TKT-23 is marked completed. Completed 2026-12-21: TKT-13 (8×/16× stay as two Apple passes, divide once after both; spec 6.8) and TKT-17 (Skeleton).
+2. `trekker ready`: pick the ticket the user names, else the lowest id. **TKT-29** (Editor) is next. Completed: TKT-23 (Import), TKT-13 (8×/16× stay as two Apple passes, divide once after both; spec 6.8) and TKT-17 (Skeleton).
 3. `trekker task update TKT-n -s in_progress`, then read the ticket (`trekker task show`, `trekker subtask list`, `trekker comment list`) and the spec sections it names.
 
 ## The app (from TKT-17)
@@ -29,7 +29,7 @@ Last session: 2026-12-22. The probe (TKT-13) and the app skeleton (TKT-17) are c
   |---|---|---|
   | TKT-13 | Probe: chained Enhance passes (completed) | none |
   | TKT-17 | Skeleton: Tauri app, Recipe, worker, RGBA preview (completed) | none |
-  | TKT-23 | Import (built, waiting for the user's hand check) | TKT-17 |
+  | TKT-23 | Import (completed) | TKT-17 |
   | TKT-29 | Editor | TKT-23 |
   | TKT-36 | Save | TKT-29 |
   | TKT-41 | macOS tools | TKT-29, TKT-13 |
