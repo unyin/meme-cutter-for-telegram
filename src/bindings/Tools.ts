@@ -3,4 +3,8 @@
 /**
  * Why each tool can't be used here, as its tooltip says it; `null` when it can.
  */
-export type Tools = { removeBackground: string | null, enhance: string | null, };
+export type Tools = { removeBackground: string | null, enhance: string | null, 
+/**
+ * Enhance works here, but its model has to be downloaded first.
+ */
+needsDownload: boolean, };

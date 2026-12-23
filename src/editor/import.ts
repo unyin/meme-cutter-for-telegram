@@ -6,16 +6,19 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { confirm, open } from "@tauri-apps/plugin-dialog";
 import type { ClipboardContents } from "@/bindings/ClipboardContents";
 import type { OpenedImage } from "@/bindings/OpenedImage";
+import { suggestedTimes } from "./enhance";
 import { hasUnsavedEdits, useEditor } from "./store";
+import { downloadModel } from "./tools";
 
 let busy = false;
 
 /** Whether an import is under way, its file picker and 'Discard changes?' included. */
 export const importing = () => busy;
 
-/** Runs one import at a time; whatever arrives while one is under way (or a dialog is open) is ignored. */
+/** Runs one import at a time; whatever arrives while one or a tool is under way (or a dialog is open) is ignored. */
 async function oneAtATime(run: () => Promise<void>) {
-  if (busy || useEditor.getState().saveOpen) return;
+  const { saveOpen, loading } = useEditor.getState();
+  if (busy || saveOpen || loading) return;
   busy = true;
   try {
     await run();
@@ -42,6 +45,9 @@ async function replaceImage(load: () => Promise<OpenedImage>, notes: string[] = 
   openImage(image);
   const text = [...notes, ...image.notes].join(" · ");
   setNotice(text ? { kind: "note", text } : null);
+  // The Suggestion would have turned Enhance on (spec 6.8).
+  const { tools } = useEditor.getState();
+  if (tools?.enhance === null && tools.needsDownload && suggestedTimes(image.trimBoxes[0], "sticker")) void downloadModel();
 }
 
 function openFirst(paths: string[]) {

@@ -204,7 +204,7 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 
 - Apple VideoToolbox Super Resolution. Apple only does 4×, so every factor is built from 4× passes:
 
-  | Factor | Made by | Available when the image (after Crop) has a longest side of |
+  | Factor | Made by | Available when the image (after Crop, or else Trim) has a longest side of |
   |---|---|---|
   | 2× | one 4× pass, then halve (Lanczos) | under 512 px |
   | 4× | one 4× pass | under 512 px |
@@ -212,8 +212,8 @@ Every change listed here is one undo step unless it says otherwise (section 8).
   | 16× | two 4× passes | 256 px or less |
 
   The 256 px limit keeps the second pass's input at 1024 px or less, inside Apple's 1920 px input limit and clear of its blank-output bug. Two chained passes were probed in TKT-13 (40 px cartoon, 64 px transparent cut-out, 64 px photo with text, 256 px cartoon): no blank output, about 0.2–0.35 s for small inputs and about 1 s at 256 px. The user judged them clearer than one pass followed by Lanczos, so 8× and 16× stay as specified.
-- **Enhance is a toggle in the Recipe, not a one-off change.** It sits after Crop in the pipeline, so it always works from the original pixels and re-runs by itself whenever the Crop changes. An enhanced image is never enhanced again.
-- **Available** only while the image after Crop is smaller than the target: longest side under 512 px (Sticker) or under 100 px (Pack Icon). Otherwise the toggle is off and disabled with 'Already large enough'. So its input is always under 512 px: re-runs take about 0.1–0.3 s warm; the worst cold first run measured 2.7 s (at 1080 px).
+- **Enhance is a toggle in the Recipe, not a one-off change.** It sits after Crop in the pipeline, so it always works from the original pixels and re-runs by itself whenever the Crop changes. Without a Crop, Trim cuts transparent edges before it, so a small picture with wide transparent edges counts as small. [TKT-41, user] An enhanced image is never enhanced again.
+- **Available** only while the image after Crop (or else Trim) is smaller than the target: longest side under 512 px (Sticker) or under 100 px (Pack Icon). Otherwise the toggle is off and disabled with 'Already large enough'. So its input is always under 512 px: re-runs take about 0.1–0.3 s warm; the worst cold first run measured 2.7 s (at 1080 px).
 - **Factor**: the **suggested** factor is the smallest one that brings the longest side to the target (512 or 100), and it carries a small dot. The Recipe stores 'suggested' until the user clicks a factor. A factor the user picked **sticks** across Crops. If a Crop makes it unavailable, it falls back to the suggested one. A bigger factor than the suggested one gives room to push parts of the image off the Canvas with the Size slider. Clicking a factor while the toggle is off turns Enhance on.
 - **After Enhance turns on** (or the factor changes), the enhanced image counts as the new 100% and the content is **Fit** to the Canvas, centred. Enhance plus Fit is one undo step.
 - **A Crop that makes the image large enough turns Enhance off** (part of the same undo step as the Crop).
@@ -326,7 +326,7 @@ Several at once share the line, joined with ' · '.
 
 ### 13.2 Pipeline (stage order)
 
-decode → EXIF → sRGB → pick frame → Orientation → Crop → Enhance → Remove background (+ Edge) → Trim → resize to drawn size → place on Canvas → encode
+decode → EXIF → sRGB → pick frame → Orientation → Crop, or else Trim → Enhance → Remove background (+ Edge) → Trim again → resize to drawn size → place on Canvas → encode
 
 - Each stage's result is cached; a Recipe change re-runs only the stages after the first one it touches.
 - The order stays because an Enhance re-run after a Crop change measured 0.1–0.3 s (the threshold for revisiting was 2 s). [TKT-8]

@@ -2,14 +2,17 @@
 //!
 //! decode → EXIF → sRGB happen once on load (`Source`). After that each stage keeps its result with the
 //! Recipe values it ran with; a render re-runs only from the first stage whose values changed.
-//! Stages that later milestones build are pass-throughs for now (marked with their ticket).
+//! Enhance and Remove background are done by the helper (`tools.rs`).
 
 use std::sync::Arc;
 
 use fast_image_resize::{images::Image as FrImage, images::ImageRef, FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
-use image::{imageops, ImageBuffer, Rgba, RgbaImage};
+use image::{imageops, GrayImage, ImageBuffer, Rgba, RgbaImage};
+use imageproc::{filter::gaussian_blur_f32, morphology::{grayscale_erode, Mask}};
 
-use crate::recipe::{CanvasSize, Enhance, Orientation, PixelRect, Placement, Recipe, RemoveBackground};
+use crate::enhance;
+use crate::recipe::{CanvasSize, Orientation, PixelRect, Placement, Recipe};
+use crate::tools::Toolbox;
 
 /// Straight (not premultiplied) RGBA8 in sRGB. Cheap to clone: the pixels are shared.
 #[derive(Clone, Debug, PartialEq)]
@@ -26,7 +29,7 @@ impl Image {
     }
 
     /// The same pixels as the `image` crate sees them, not copied.
-    fn view(&self) -> ImageBuffer<Rgba<u8>, &[u8]> {
+    pub fn view(&self) -> ImageBuffer<Rgba<u8>, &[u8]> {
         ImageBuffer::from_raw(self.width, self.height, self.rgba.as_slice()).expect("the length is checked in `new`")
     }
 }
@@ -47,37 +50,62 @@ pub struct Source {
 pub enum Stage {
     Frame,
     Orientation,
+    /// The Crop, or else what Trim keeps, so that see-through edges don't count as size for Enhance (spec 6.8).
     Crop,
     Enhance,
     RemoveBackground,
+    Edge,
+    /// Again, for what Remove background made see-through.
     Trim,
     Resize,
 }
 
-const STAGES: [Stage; 7] =
-    [Stage::Frame, Stage::Orientation, Stage::Crop, Stage::Enhance, Stage::RemoveBackground, Stage::Trim, Stage::Resize];
+const STAGES: [Stage; 8] = [
+    Stage::Frame,
+    Stage::Orientation,
+    Stage::Crop,
+    Stage::Enhance,
+    Stage::RemoveBackground,
+    Stage::Edge,
+    Stage::Trim,
+    Stage::Resize,
+];
+/// The stages up to here decide what there is to trim and place.
+const LAST_TOOL: Stage = Stage::Edge;
 
-/// The Recipe values one stage depends on. Equal keys mean the cached result is still good.
-#[derive(Clone, Debug, PartialEq)]
+/// What one stage does to its input, worked out from the Recipe. Equal keys mean the cached result is still good.
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Key {
     Frame(u32),
     Orientation(Orientation),
-    Crop(Option<PixelRect>),
-    Enhance(Enhance),
-    RemoveBackground(Option<RemoveBackground>),
+    Crop(PixelRect),
+    /// 1 is off.
+    Enhance(u32),
+    /// The Keep text value; `None` is off.
+    RemoveBackground(Option<bool>),
+    Edge(u8),
     Trim(bool),
     /// Scale as raw bits, so the cache compares exactly what the Recipe stores.
     Resize(u64),
 }
 
-fn key(stage: Stage, r: &Recipe) -> Key {
+/// `input` is `None` only for the first stage.
+fn key(stage: Stage, r: &Recipe, input: Option<&Image>) -> Key {
+    let input = || input.expect("only the Frame stage has no input");
     match stage {
         Stage::Frame => Key::Frame(r.frame),
         Stage::Orientation => Key::Orientation(r.orientation),
-        Stage::Crop => Key::Crop(r.crop),
-        Stage::Enhance => Key::Enhance(r.enhance),
-        Stage::RemoveBackground => Key::RemoveBackground(r.remove_background),
-        Stage::Trim => Key::Trim(r.trim),
+        Stage::Crop => Key::Crop(match r.crop {
+            Some(rect) => rect,
+            None if r.trim => trim_box(input()),
+            None => whole(input()),
+        }),
+        Stage::Enhance => Key::Enhance(enhance::factor(r.enhance, input().width, input().height, r.output)),
+        Stage::RemoveBackground => Key::RemoveBackground(r.remove_background.map(|b| b.keep_text)),
+        Stage::Edge => Key::Edge(r.remove_background.map_or(0, |b| b.edge)),
+        // Crop overrides Trim (spec 6.4). Without Remove background the Crop stage has trimmed already; Enhance may
+        // have faded an edge to nothing, but the webview counts on exactly the enlarged size.
+        Stage::Trim => Key::Trim(r.trim && r.crop.is_none() && r.remove_background.is_some()),
         Stage::Resize => Key::Resize(r.placement.scale_percent.to_bits()),
     }
 }
@@ -85,6 +113,8 @@ fn key(stage: Stage, r: &Recipe) -> Key {
 #[derive(Default)]
 pub struct Pipeline {
     source: Option<Source>,
+    /// `None` only in tests.
+    tools: Option<Arc<Toolbox>>,
     /// Counts imports, so a render asked for with the previous image's Recipe can be told apart.
     image_id: u32,
     /// `cache[i]` is the result of `STAGES[i]`, with the key it ran with.
@@ -94,6 +124,10 @@ pub struct Pipeline {
 }
 
 impl Pipeline {
+    pub fn new(tools: Arc<Toolbox>) -> Self {
+        Pipeline { tools: Some(tools), ..Self::default() }
+    }
+
     /// Returns the new image's id.
     pub fn load(&mut self, source: Source) -> u32 {
         self.source = Some(source);
@@ -113,40 +147,70 @@ impl Pipeline {
 
     /// The content at its drawn size, ready to place on the Canvas.
     pub fn render(&mut self, recipe: &Recipe) -> Result<Image, String> {
+        self.run_to(Stage::Resize, recipe)
+    }
+
+    /// Runs the tools, and gives what a Trim after them keeps, in pixels of their result. The webview asks for this
+    /// before it accepts a change, so a tool that fails changes nothing, and the geometry knows the content's size.
+    pub fn trim_box_after_tools(&mut self, recipe: &Recipe) -> Result<PixelRect, String> {
+        self.run_to(LAST_TOOL, recipe).map(|img| trim_box(&img))
+    }
+
+    /// The result of stage `last`. Later stages stay cached when nothing before them changed.
+    fn run_to(&mut self, last: Stage, recipe: &Recipe) -> Result<Image, String> {
         let source = self.source.as_ref().ok_or("No image is open")?;
         self.last_ran.clear();
         let mut current: Option<Image> = None;
         for (i, &stage) in STAGES.iter().enumerate() {
-            let k = key(stage, recipe);
-            if let Some((cached_key, img)) = self.cache.get(i) {
-                if *cached_key == k {
-                    current = Some(img.clone());
-                    continue;
+            let k = key(stage, recipe, current.as_ref());
+            let cached = self.cache.get(i).filter(|(cached_key, _)| *cached_key == k).map(|(_, img)| img.clone());
+            let out = match cached {
+                Some(img) => img,
+                None => {
+                    self.cache.truncate(i);
+                    let out = run(k, source, self.tools.as_deref(), current.as_ref())?;
+                    self.last_ran.push(stage);
+                    self.cache.push((k, out.clone()));
+                    out
                 }
-                self.cache.truncate(i);
-            }
-            let out = run(stage, recipe, source, current.as_ref())?;
-            self.last_ran.push(stage);
-            self.cache.push((k, out.clone()));
+            };
             current = Some(out);
+            if stage == last {
+                break;
+            }
         }
         Ok(current.expect("the pipeline has stages"))
     }
 }
 
-fn run(stage: Stage, recipe: &Recipe, source: &Source, input: Option<&Image>) -> Result<Image, String> {
+fn run(key: Key, source: &Source, tools: Option<&Toolbox>, input: Option<&Image>) -> Result<Image, String> {
     let input = || input.expect("only the Frame stage has no input").clone();
-    match stage {
-        Stage::Frame => source.frames.get(recipe.frame as usize).cloned().ok_or_else(|| format!("No frame {}", recipe.frame + 1)),
-        Stage::Orientation => Ok(orient(&input(), recipe.orientation)),
-        Stage::Crop => recipe.crop.map_or_else(|| Ok(input()), |rect| cut(&input(), rect)),
-        Stage::Enhance => Ok(input()),          // TKT-41
-        Stage::RemoveBackground => Ok(input()), // TKT-41
-        // Crop overrides Trim (spec 6.4).
-        Stage::Trim if recipe.trim && recipe.crop.is_none() => Ok(trim(&input())),
-        Stage::Trim => Ok(input()),
-        Stage::Resize => resize_to_scale(&input(), recipe.placement.scale_percent),
+    let tools = || tools.ok_or("The tools aren't available");
+    match key {
+        Key::Frame(frame) => source.frames.get(frame as usize).cloned().ok_or_else(|| format!("No frame {}", frame + 1)),
+        Key::Orientation(orientation) => Ok(orient(&input(), orientation)),
+        Key::Crop(rect) => cut(&input(), rect),
+        Key::Enhance(1) | Key::RemoveBackground(None) | Key::Edge(0) | Key::Trim(false) => Ok(input()),
+        Key::Enhance(factor) => tools()?.enhance(&input(), factor),
+        Key::RemoveBackground(Some(keep_text)) => tools()?.remove_background(&input(), keep_text),
+        Key::Edge(px) => Ok(soften_edge(&input(), px)),
+        Key::Trim(true) => Ok(trim(&input())),
+        Key::Resize(scale) => resize_to_scale(&input(), f64::from_bits(scale)),
     }
+}
+
+/// Shrinks what is visible by `px` and fades its edge over the same width, to remove halos (spec 6.7). The
+/// image's own border is not an edge.
+fn soften_edge(img: &Image, px: u8) -> Image {
+    let alpha: Vec<u8> = img.rgba.iter().skip(3).step_by(4).copied().collect();
+    let alpha = GrayImage::from_raw(img.width, img.height, alpha).expect("one value per pixel");
+    let soft = gaussian_blur_f32(&grayscale_erode(&alpha, &Mask::disk(px)), f32::from(px) / 2.0);
+    let mut rgba = img.rgba.to_vec();
+    for (pixel, soft) in rgba.chunks_exact_mut(4).zip(soft.as_raw()) {
+        // The blur also spreads outwards, where there is nothing to show.
+        pixel[3] = pixel[3].min(*soft);
+    }
+    Image::new(img.width, img.height, rgba)
 }
 
 /// Clockwise quarter turns, then the mirror (see `Orientation`).
@@ -182,15 +246,18 @@ pub fn trim(img: &Image) -> Image {
     cut(img, trim_box(img)).expect("the trim box lies inside the image")
 }
 
+fn whole(img: &Image) -> PixelRect {
+    PixelRect { x: 0, y: 0, width: img.width, height: img.height }
+}
+
 /// What Trim keeps. A fully transparent image keeps everything.
 pub fn trim_box(img: &Image) -> PixelRect {
     let (w, h) = (img.width as usize, img.height as usize);
     let visible = |x: usize, y: usize| img.rgba[(y * w + x) * 4 + 3] != 0;
     let row = |y: &usize| (0..w).any(|x| visible(x, *y));
-    let whole = PixelRect { x: 0, y: 0, width: img.width, height: img.height };
-    let (Some(top), Some(bottom)) = ((0..h).find(row), (0..h).rfind(row)) else { return whole };
+    let (Some(top), Some(bottom)) = ((0..h).find(row), (0..h).rfind(row)) else { return whole(img) };
     let column = |x: &usize| (top..=bottom).any(|y| visible(*x, y));
-    let (Some(left), Some(right)) = ((0..w).find(column), (0..w).rfind(column)) else { return whole };
+    let (Some(left), Some(right)) = ((0..w).find(column), (0..w).rfind(column)) else { return whole(img) };
     PixelRect { x: left as u32, y: top as u32, width: (right - left + 1) as u32, height: (bottom - top + 1) as u32 }
 }
 
@@ -224,7 +291,11 @@ fn resize_to_scale(img: &Image, scale_percent: f64) -> Result<Image, String> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use super::*;
+    use crate::recipe::{EnhanceFactor, RemoveBackground};
+    use crate::tools::{Helper, ENHANCE_FAILED, NO_SUBJECT};
 
     fn solid(w: u32, h: u32) -> Image {
         Image::new(w, h, vec![200; (w * h * 4) as usize])
@@ -257,12 +328,121 @@ mod tests {
         let mut p = pipeline();
         let mut r = Recipe::untouched();
         p.render(&r).unwrap();
-        r.trim = true;
+        r.placement.scale_percent = 50.0;
         p.render(&r).unwrap();
-        assert_eq!(p.last_ran(), &[Stage::Trim, Stage::Resize]);
+        assert_eq!(p.last_ran(), &[Stage::Resize]);
+        r.crop = Some(PixelRect { x: 0, y: 0, width: 10, height: 10 });
+        p.render(&r).unwrap();
+        assert_eq!(p.last_ran(), &STAGES[2..]);
         r.frame = 1;
         p.render(&r).unwrap();
         assert_eq!(p.last_ran(), &STAGES);
+    }
+
+    /// A pipeline whose helper enlarges by repeating pixels and keeps only what is red, and a list of what it was
+    /// asked to do: the command and the size of its input.
+    fn pipeline_with_tools(frame: Image) -> (Pipeline, Arc<Mutex<Vec<String>>>) {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&asked);
+        let helper = Helper::fake(move |args| {
+            let after = |name| args[args.iter().position(|a| *a == name).unwrap() + 1];
+            let mut img = image::open(after("--in")).unwrap().into_rgba8();
+            log.lock().unwrap().push(format!("{} {}×{}", args[0], img.width(), img.height()));
+            if args[0] == "enhance" {
+                let factor: u32 = after("--factor").parse().unwrap();
+                img = imageops::resize(&img, img.width() * factor, img.height() * factor, imageops::FilterType::Nearest);
+            } else {
+                img.pixels_mut().filter(|p| p[0] < 200).for_each(|p| p[3] = 0);
+                if img.pixels().all(|p| p[3] == 0) {
+                    return Ok(br#"{"subjects":0}"#.into());
+                }
+            }
+            img.save(after("--out")).unwrap();
+            Ok(br#"{"subjects":1}"#.into())
+        });
+        let mut p = Pipeline::new(Arc::new(Toolbox::new(helper)));
+        p.load(Source { frames: vec![frame] });
+        (p, asked)
+    }
+
+    /// `red` pixels in a picture that is otherwise `ground`.
+    fn drawn(width: u32, height: u32, ground: [u8; 4], red: impl Fn(u32, u32) -> bool) -> Image {
+        let pixel = |i: u32| if red(i % width, i / width) { [255, 0, 0, 255] } else { ground };
+        Image::new(width, height, (0..width * height).flat_map(pixel).collect())
+    }
+
+    #[test]
+    fn see_through_edges_are_cut_before_enhance_and_decide_whether_it_runs() {
+        let img = drawn(600, 600, [0; 4], |x, y| (100..400).contains(&x) && (50..200).contains(&y));
+        let (mut p, asked) = pipeline_with_tools(img);
+        let mut r = Recipe::untouched();
+        r.enhance.on = true;
+        // 600 px without Trim: large enough already.
+        assert_eq!(p.trim_box_after_tools(&r).unwrap(), PixelRect { x: 100, y: 50, width: 300, height: 150 });
+        assert!(asked.lock().unwrap().is_empty());
+        r.trim = true;
+        let out = p.render(&r).unwrap();
+        assert_eq!((out.width, out.height), (600, 300));
+        assert_eq!(*asked.lock().unwrap(), ["enhance 300×150"]);
+        // Picking the factor that was suggested anyway changes nothing.
+        r.enhance.factor = EnhanceFactor::X2;
+        p.render(&r).unwrap();
+        assert!(p.last_ran().is_empty());
+    }
+
+    #[test]
+    fn trim_runs_again_after_remove_background_and_edge_never_asks_the_helper() {
+        let img = drawn(100, 100, [0, 0, 99, 255], |x, y| (20..60).contains(&x) && (30..90).contains(&y));
+        let (mut p, asked) = pipeline_with_tools(img);
+        let mut r = Recipe::untouched();
+        r.trim = true;
+        r.remove_background = Some(RemoveBackground { keep_text: true, edge: 0 });
+        let subject = PixelRect { x: 20, y: 30, width: 40, height: 60 };
+        assert_eq!(p.trim_box_after_tools(&r).unwrap(), subject);
+        // The render goes on from there.
+        assert_eq!(p.render(&r).unwrap().width, 40);
+        assert_eq!(p.last_ran(), &[Stage::Trim, Stage::Resize]);
+        r.remove_background = Some(RemoveBackground { keep_text: true, edge: 3 });
+        p.trim_box_after_tools(&r).unwrap();
+        assert_eq!(p.last_ran(), &[Stage::Edge]);
+        assert_eq!(asked.lock().unwrap().len(), 1);
+        // A Crop overrides Trim: what is cut out leaves empty space.
+        r.crop = Some(PixelRect { x: 0, y: 0, width: 80, height: 100 });
+        assert_eq!(p.render(&r).unwrap().width, 80);
+    }
+
+    #[test]
+    fn a_tool_that_finds_nothing_or_fails_is_an_error_and_what_came_before_stays() {
+        let (mut p, _) = pipeline_with_tools(drawn(50, 50, [0, 0, 99, 255], |_, _| false));
+        let mut r = Recipe::untouched();
+        let before = p.render(&r).unwrap();
+        r.remove_background = Some(RemoveBackground { keep_text: false, edge: 0 });
+        assert_eq!(p.trim_box_after_tools(&r).unwrap_err(), NO_SUBJECT);
+        assert_eq!(p.render(&Recipe::untouched()).unwrap(), before);
+        let mut p = Pipeline::new(Arc::new(Toolbox::new(Helper::none())));
+        p.load(Source { frames: vec![before] });
+        let mut r = Recipe::untouched();
+        r.enhance.on = true;
+        assert_eq!(p.render(&r).unwrap_err(), ENHANCE_FAILED);
+    }
+
+    #[test]
+    fn edge_shrinks_and_softens_the_cut_but_not_the_images_own_border() {
+        // Visible from the left border to x = 20.
+        let img = drawn(40, 40, [0; 4], |x, _| x < 20);
+        for px in 1..=3u8 {
+            let soft = soften_edge(&img, px);
+            let alpha = |x: usize| soft.rgba[(20 * 40 + x) * 4 + 3];
+            let row: Vec<u8> = (0..40).map(alpha).collect();
+            assert_eq!(row[..10], [255; 10], "{px}");
+            assert!(row.is_sorted_by(|a, b| a >= b), "{px}: {row:?}");
+            let edge = usize::from(20 - px);
+            // Half gone at the new edge, a real fade around it, and nothing past the old one.
+            assert!(row[edge - 1] > 127 && row[edge] < 128, "{px}: {row:?}");
+            assert!(row.iter().filter(|a| (1..255).contains(*a)).count() >= usize::from(px), "{px}: {row:?}");
+            assert!(row[20..].iter().all(|a| *a == 0), "{px}");
+            assert_eq!(soft.rgba[..3], [255, 0, 0]);
+        }
     }
 
     #[test]

@@ -1,5 +1,6 @@
 // The editor's geometry (spec 6.1–6.6): pure functions from one Recipe to the next. Nothing here touches
-// pixels; sizes come from the open image and its trim boxes, so no function waits for a render.
+// pixels; sizes come from the open image, its trim boxes and what the tools left of it (`cuts`), so no function
+// waits for a render.
 //
 // A change of the content's size or the Canvas's keeps the content as far off its centred place as it was
 // (`keepCentre`), so doing something and undoing it by hand (turning left then right, 511 then 512) ends
@@ -11,19 +12,22 @@ import type { Output } from "@/bindings/Output";
 import type { PixelRect } from "@/bindings/PixelRect";
 import type { Placement } from "@/bindings/Placement";
 import type { Recipe } from "@/bindings/Recipe";
+import type { RemoveBackground } from "@/bindings/RemoveBackground";
+import { enhanceTimes, TARGET, validEnhance } from "./enhance";
 
 /** What the geometry needs to know about the open image. */
-export type ImageInfo = Pick<OpenedImage, "width" | "height" | "trimBoxes">;
+export type ImageInfo = Pick<OpenedImage, "width" | "height" | "trimBoxes"> & {
+  /** What Trim keeps after the tools have run, in pixels of their result, by `toolsKey`. The store fills it. */
+  cuts?: ReadonlyMap<string, PixelRect>;
+};
 export type Side = "width" | "height";
 export type Edge = "top" | "right" | "bottom" | "left";
 type Size = { width: number; height: number };
 
-/** The same as STICKER_SIDE in src-tauri/src/suggestion.rs. */
-export const STICKER_SIDE = 512;
-/** The same sizes as STICKER_SIDE and PACK_ICON_SIDE in src-tauri/src/suggestion.rs. */
+export const STICKER_SIDE = TARGET.sticker;
 const CANVAS_FOR: Record<Output, CanvasSize> = {
   sticker: { width: STICKER_SIDE, height: STICKER_SIDE },
-  packIcon: { width: 100, height: 100 },
+  packIcon: { width: TARGET.packIcon, height: TARGET.packIcon },
 };
 
 /** Scale range in percent (spec 6.2). */
@@ -69,17 +73,44 @@ export function trimBox(image: ImageInfo, r: Recipe): PixelRect {
   return orientRect(image.trimBoxes[r.frame], image, r.orientation);
 }
 
-/** Whether Trim has anything to cut off. */
+/** Whether Trim has anything to cut off. Remove background makes see-through edges of its own. */
 export function canTrim(image: ImageInfo, r: Recipe): boolean {
+  if (r.removeBackground) return true;
   const box = image.trimBoxes[r.frame];
   return box.width !== image.width || box.height !== image.height;
 }
 
-/** The part of the turned Source Image that is drawn: the Crop, else the Trim box, else all of it. */
-export function contentRect(image: ImageInfo, r: Recipe): PixelRect {
+/** The part of the turned Source Image that is used: the Crop, else the Trim box, else all of it. */
+export function sourceRect(image: ImageInfo, r: Recipe): PixelRect {
   if (r.crop) return r.crop;
   if (r.trim) return trimBox(image, r);
   return { x: 0, y: 0, ...orientedSize(image, r.orientation) };
+}
+
+/** How much Enhance enlarges the image; 1 without it. */
+export const timesLarger = (image: ImageInfo, r: Recipe) => enhanceTimes(r.enhance, sourceRect(image, r), r.output);
+
+/** Everything that decides what the tools make. */
+export function toolsKey(image: ImageInfo, r: Recipe): string {
+  const { quarterTurns, mirrored } = r.orientation;
+  const { x, y, width, height } = sourceRect(image, r);
+  const cutOut = r.removeBackground && [r.removeBackground.keepText, r.removeBackground.edge];
+  return JSON.stringify([r.frame, quarterTurns, mirrored, x, y, width, height, timesLarger(image, r), cutOut]);
+}
+
+/** Trim runs a second time after Remove background; a Crop overrides it. */
+export const trimsAfterTools = (r: Recipe) => r.removeBackground !== null && r.trim && r.crop === null;
+
+/**
+ * What is drawn, in pixels of the turned Source Image after Enhance, so 100% Scale is these pixels. Until the
+ * tools have run for this Recipe, as if Remove background had kept everything.
+ */
+export function contentRect(image: ImageInfo, r: Recipe): PixelRect {
+  const times = timesLarger(image, r);
+  const { x, y, width, height } = sourceRect(image, r);
+  const all = { x: x * times, y: y * times, width: width * times, height: height * times };
+  const cut = trimsAfterTools(r) ? image.cuts?.get(toolsKey(image, r)) : undefined;
+  return cut ? { ...cut, x: all.x + cut.x, y: all.y + cut.y } : all;
 }
 
 /** Whole pixels, at least 1. The same rule as `drawn_size` in src-tauri/src/pipeline.rs. */
@@ -228,6 +259,22 @@ export function withTrim(image: ImageInfo, r: Recipe, trim: boolean): Recipe {
   return keepPixelsStill(contentRect(image, r), contentRect(image, next), next);
 }
 
+/** Remove background on, with these values, or off (`null`); the pixels that stay don't move. */
+export function withRemoveBackground(image: ImageInfo, r: Recipe, removeBackground: RemoveBackground | null): Recipe {
+  const next = { ...r, removeBackground };
+  return keepPixelsStill(contentRect(image, r), contentRect(image, next), next);
+}
+
+/**
+ * `next` with an Enhance its size allows. When the image is enlarged by another factor than in `before`, its
+ * pixels are new ones, which count as 100%, so the content is Fit (spec 6.8).
+ */
+export function withEnhanceSettled(image: ImageInfo, before: Recipe, next: Recipe): Recipe {
+  const enhance = validEnhance(next.enhance, sourceRect(image, next), next.output);
+  const settled = enhance === next.enhance ? next : { ...next, enhance };
+  return timesLarger(image, before) === timesLarger(image, settled) ? settled : fitted(image, settled);
+}
+
 /** The drawn content on the Canvas, in Canvas pixels. It bounds the crop box. */
 export function drawnRect(image: ImageInfo, r: Recipe): PixelRect {
   return { x: r.placement.x, y: r.placement.y, ...drawnSize(image, r) };
@@ -256,25 +303,27 @@ export function boxFromScreen(crop: PixelRect, content: PixelRect, zoom: number)
 
 /** Crops to `box` (whole Canvas pixels, inside the drawn content). Keeps Scale; the box stays in place (spec 6.4). */
 export function cropped(image: ImageInfo, r: Recipe, box: PixelRect): Recipe {
-  const c = contentRect(image, r);
+  const [c, source, times] = [contentRect(image, r), sourceRect(image, r), timesLarger(image, r)];
   const { x, y, scalePercent } = r.placement;
   // The length is mapped by itself, so the drawn Crop is exactly the box's size: rounding both ends could
   // lose a pixel below 100%. Drawn sizes are rounded, so both are kept inside the content.
-  const toSource = (v: number) => Math.round((v * 100) / scalePercent);
-  const span = (boxFrom: number, boxSize: number, at: number, from: number, size: number) => {
-    const length = clamp(toSource(boxSize), 1, size);
-    return { start: from + clamp(toSource(boxFrom - at), 0, size - length), length };
+  const span = (boxFrom: number, boxSize: number, at: number, drawnFrom: number, from: number, size: number) => {
+    const length = clamp(Math.round((boxSize * 100) / scalePercent / times), 1, size);
+    const start = Math.round((((boxFrom - at) * 100) / scalePercent + drawnFrom) / times);
+    return { start: clamp(start, from, from + size - length), length };
   };
-  const h = span(box.x, box.width, x, c.x, c.width);
-  const v = span(box.y, box.height, y, c.y, c.height);
-  return placedAt({ ...r, crop: { x: h.start, y: v.start, width: h.length, height: v.length } }, box.x, box.y);
+  const h = span(box.x, box.width, x, c.x, source.x, source.width);
+  const v = span(box.y, box.height, y, c.y, source.y, source.height);
+  const next = { ...r, crop: { x: h.start, y: v.start, width: h.length, height: v.length } };
+  // An enhanced image can only be cropped at every 2nd to 16th of its pixels, so the box's own corner may be off.
+  return times === 1 ? placedAt(next, box.x, box.y) : keepPixelsStill(c, contentRect(image, next), next);
 }
 
 /** Removes the Crop; what it hid comes back around the visible pixels, which don't move. */
 export function uncropped(image: ImageInfo, r: Recipe): Recipe {
   if (!r.crop) return r;
   const next = { ...r, crop: null };
-  return keepPixelsStill(r.crop, contentRect(image, next), next);
+  return keepPixelsStill(contentRect(image, r), contentRect(image, next), next);
 }
 
 export type Turn = "left" | "right" | "flipHorizontal" | "flipVertical";

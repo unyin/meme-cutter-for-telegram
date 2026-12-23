@@ -1,5 +1,6 @@
 mod clipboard;
 mod encode;
+mod enhance;
 mod import;
 mod menu;
 mod pipeline;
@@ -12,20 +13,20 @@ mod tools;
 mod worker;
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
-use tauri::ipc::Response;
-use tauri::{AppHandle, State};
+use tauri::ipc::{Channel, Response};
+use tauri::{AppHandle, Manager, State};
 use ts_rs::TS;
 
 use clipboard::ClipboardContents;
 use encode::Format;
-use pipeline::Source;
+use pipeline::{Pipeline, Source};
 use recipe::{Output, PixelRect, Recipe};
 use save::{EncodedFile, Files, SaveResult, Wanted};
 use settings::Settings;
-use tools::{Helper, Tools};
+use tools::{Helper, Toolbox, Tools};
 use worker::Worker;
 
 /// Shown as the file name of a pasted image, and its default save name (spec 4.1).
@@ -63,31 +64,47 @@ pub struct Suggestions {
 
 async fn open(
     worker: &Worker,
+    toolbox: Arc<Toolbox>,
     name: String,
     extension: Option<String>,
     read: impl FnOnce(&str) -> Result<Vec<u8>, String> + Send + 'static,
 ) -> Result<OpenedImage, String> {
     let shown_name = name.clone();
     let rx = worker.request_kept(move |pipeline| {
-        let imported = import::decode(&name, extension.as_deref(), &read(&name)?)?;
+        let mut imported = import::decode(&name, extension.as_deref(), &read(&name)?)?;
         let (width, height) = (imported.frames[0].width, imported.frames[0].height);
         let trim_boxes: Vec<PixelRect> = imported.frames.iter().map(pipeline::trim_box).collect();
         let content = trim_boxes[0];
-        let suggest = |output| suggestion::suggest(content.width, content.height, output);
-        let suggestions = Suggestions { sticker: suggest(Output::Sticker), pack_icon: suggest(Output::PackIcon) };
         let id = pipeline.load(Source { frames: imported.frames });
+        // Enhance is tried out here, so that a Suggestion never holds one that fails. The Sticker comes last: it
+        // is shown first, and the pipeline keeps the result.
+        let mut suggest = |output| {
+            let suggest = |can_enhance| suggestion::suggest(content.width, content.height, output, can_enhance);
+            let recipe = suggest(toolbox.can_enhance());
+            match pipeline.trim_box_after_tools(&recipe) {
+                Err(e) if recipe.enhance.on => {
+                    if !imported.notes.contains(&e) {
+                        imported.notes.push(e);
+                    }
+                    suggest(false)
+                }
+                _ => recipe,
+            }
+        };
+        let pack_icon = suggest(Output::PackIcon);
+        let suggestions = Suggestions { sticker: suggest(Output::Sticker), pack_icon };
         Ok(OpenedImage { id, file_name: name, width, height, trim_boxes, suggestions, notes: imported.notes })
     });
     worker::answer(rx).await.map_err(|e| if e == worker::PANICKED { format!("Can't open {shown_name}: the file is damaged.") } else { e })
 }
 
 #[tauri::command]
-async fn open_file(worker: State<'_, Worker>, source: State<'_, SourceFile>, path: String) -> Result<OpenedImage, String> {
+async fn open_file(worker: State<'_, Worker>, toolbox: State<'_, Arc<Toolbox>>, source: State<'_, SourceFile>, path: String) -> Result<OpenedImage, String> {
     let file = Path::new(&path);
     let name = file.file_name().map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
     let extension = file.extension().map(|e| e.to_string_lossy().into_owned());
     let from = PathBuf::from(&path);
-    let opened = open(&worker, name, extension, move |name| import::read_file(Path::new(&path), name)).await?;
+    let opened = open(&worker, toolbox.inner().clone(), name, extension, move |name| import::read_file(Path::new(&path), name)).await?;
     *source.0.lock().unwrap() = Some(from);
     Ok(opened)
 }
@@ -99,8 +116,8 @@ async fn clipboard_contents() -> Result<ClipboardContents, String> {
 }
 
 #[tauri::command]
-async fn open_clipboard_image(worker: State<'_, Worker>, source: State<'_, SourceFile>) -> Result<OpenedImage, String> {
-    let opened = open(&worker, PASTED_NAME.into(), None, |_| clipboard::image_bytes()).await?;
+async fn open_clipboard_image(worker: State<'_, Worker>, toolbox: State<'_, Arc<Toolbox>>, source: State<'_, SourceFile>) -> Result<OpenedImage, String> {
+    let opened = open(&worker, toolbox.inner().clone(), PASTED_NAME.into(), None, |_| clipboard::image_bytes()).await?;
     *source.0.lock().unwrap() = None;
     Ok(opened)
 }
@@ -121,6 +138,19 @@ async fn render(worker: State<'_, Worker>, image_id: u32, recipe: Recipe) -> Res
     bytes.extend_from_slice(&img.height.to_le_bytes());
     bytes.extend_from_slice(&img.rgba);
     Ok(Response::new(bytes))
+}
+
+/// Runs Enhance and Remove background for a Recipe that is about to be committed. Gives what Trim keeps of the
+/// result, in its pixels; a tool that fails, or finds no subject, is the error.
+#[tauri::command]
+async fn run_tools(worker: State<'_, Worker>, image_id: u32, recipe: Recipe) -> Result<PixelRect, String> {
+    let rx = worker.request_kept(move |pipeline| {
+        if pipeline.image_id() != image_id {
+            return Err(worker::SUPERSEDED.into());
+        }
+        pipeline.trim_box_after_tools(&recipe)
+    });
+    worker::answer(rx).await
 }
 
 /// One of the Save dialog's two files. The pixels come from the worker; the encoding runs beside it, so that
@@ -186,10 +216,22 @@ fn settings(app: AppHandle) -> Settings {
     settings::load(&app)
 }
 
-/// Which of the Mac tools work here; asked once, at startup.
+/// Which of the Mac tools work here.
 #[tauri::command]
-async fn tools(app: AppHandle) -> Result<Tools, String> {
-    tauri::async_runtime::spawn_blocking(move || Tools::here(&Helper::sidecar(app))).await.map_err(|e| e.to_string())
+async fn tools(toolbox: State<'_, Arc<Toolbox>>) -> Result<Tools, String> {
+    let toolbox = toolbox.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || toolbox.tools()).await.map_err(|e| e.to_string())
+}
+
+/// Answers once the model is there. `progress` gets 0 to 1.
+#[tauri::command]
+async fn download_enhance_model(app: AppHandle, toolbox: State<'_, Arc<Toolbox>>, progress: Channel<f64>) -> Result<(), String> {
+    tools::download_model(&app, |share| {
+        let _ = progress.send(share);
+    })
+    .await?;
+    toolbox.set_downloaded();
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -199,16 +241,18 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_shell::init())
         .setup(|app| {
+            let toolbox = Arc::new(Toolbox::new(Helper::sidecar(app.handle().clone())));
+            app.manage(Worker::spawn(Pipeline::new(Arc::clone(&toolbox))));
+            app.manage(toolbox);
             menu::install(app.handle())?;
             #[cfg(target_os = "macos")]
             scroll::forward(app.handle().clone());
             Ok(())
         })
         .on_menu_event(|app, event| menu::on_event(app, &event))
-        .manage(Worker::spawn())
         .manage(Files::default())
         .manage(SourceFile::default())
-        .invoke_handler(tauri::generate_handler![open_file, clipboard_contents, open_clipboard_image, render, encode_file, save_folder, save_file, settings, tools])
+        .invoke_handler(tauri::generate_handler![open_file, clipboard_contents, open_clipboard_image, render, encode_file, save_folder, save_file, settings, tools, run_tools, download_enhance_model])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -220,8 +264,9 @@ mod tests {
 
     #[test]
     fn a_decoder_panic_is_an_import_error_and_keeps_the_open_image() {
-        let worker = Worker::spawn();
-        let import = |name: &str, bytes: Vec<u8>| tauri::async_runtime::block_on(open(&worker, name.into(), None, move |_| Ok(bytes)));
+        let worker = Worker::spawn(Pipeline::default());
+        let toolbox = Arc::new(Toolbox::new(Helper::none()));
+        let import = |name: &str, bytes: Vec<u8>| tauri::async_runtime::block_on(open(&worker, Arc::clone(&toolbox), name.into(), None, move |_| Ok(bytes)));
         let first = import("good.webp", webp(2)).unwrap();
         assert_eq!(import("bad.webp", webp_that_panics()).err().unwrap(), "Can't open bad.webp: the file is damaged.");
         let still_open = worker.request_kept(|p| Ok(p.image_id())).recv().unwrap();

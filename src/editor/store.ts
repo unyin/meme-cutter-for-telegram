@@ -8,7 +8,12 @@ import type { Output } from "@/bindings/Output";
 import type { PixelRect } from "@/bindings/PixelRect";
 import type { Recipe } from "@/bindings/Recipe";
 import type { Settings } from "@/bindings/Settings";
-import { cropped, drawnRect, lockedSide, move, type Side, STICKER_SIDE, untouched, withCanvasSide, withOutput } from "./geometry";
+import type { Tools } from "@/bindings/Tools";
+import {
+  contentRect, cropped, drawnRect, fitted, lockedSide, move, type Side, STICKER_SIDE, timesLarger, toolsKey, untouched, withCanvasSide,
+  withEnhanceSettled, withOutput, withRemoveBackground,
+} from "./geometry";
+import { ENHANCE_FAILED, NO_SUBJECT, runTools } from "./tools";
 import { fitView, type View, type Viewport, withinReach } from "./view";
 
 export type Notice = { kind: "error" | "note"; text: string };
@@ -19,8 +24,11 @@ export type Phase = "suggestion" | "editing";
 /** Nudges less than this apart are one undo step (spec 8). */
 const NUDGE_PAUSE_MS = 500;
 
+/** The open image, with what the tools have left of it so far (`ImageInfo`). */
+type Opened = OpenedImage & { cuts?: Map<string, PixelRect> };
+
 type EditorState = {
-  image: OpenedImage | null;
+  image: Opened | null;
   recipe: Recipe | null;
   /** The Recipe shown while something is being dragged; letting go commits it (one undo step). */
   draft: Recipe | null;
@@ -38,8 +46,12 @@ type EditorState = {
   /** The Recipe of this image last written to a file; `null` before the first save. */
   saved: Recipe | null;
   notice: Notice | null;
-  /** True while an image is being loaded; the UI is inert, so no edit can be made and then lost. */
+  /** True while an image is being loaded or a tool runs; the UI is inert, so no edit can be made and then lost. */
   loading: boolean;
+  /** Which Mac tools work here; `null` until the app has asked. */
+  tools: Tools | null;
+  /** The Keep text checkbox. Not an edit: Remove background takes its value when it is turned on (spec 6.7). */
+  keepText: boolean;
   /** `null` is Fit: it follows the window's size. */
   view: View | null;
   /** The part of the Canvas area left of the inspector. */
@@ -47,8 +59,11 @@ type EditorState = {
   settings: Settings;
   /** A new image: always its Sticker Suggestion (spec 3), history cleared (spec 8: one history per image). */
   openImage: (image: OpenedImage) => void;
-  /** One committed change = one undo step, or none when nothing changed. Any change is editing, so the inspector shows. */
-  commit: (change: (r: Recipe, image: OpenedImage) => Recipe) => void;
+  /**
+   * One committed change = one undo step, or none when nothing changed. Any change is editing, so the inspector
+   * shows. When a tool has to run for it, that comes first: until then nothing changes, and a promise says when.
+   */
+  commit: (change: (r: Recipe, image: OpenedImage) => Recipe) => void | Promise<void>;
   /** Shows a change to the committed Recipe without recording it. */
   preview: (change: (r: Recipe, image: OpenedImage) => Recipe) => void;
   /** Commits what `preview` shows. */
@@ -90,6 +105,8 @@ type EditorState = {
   userView: (change: ((view: View) => View) | "fit") => void;
   setViewport: (viewport: Viewport) => void;
   setSettings: (settings: Settings) => void;
+  setTools: (tools: Tools) => void;
+  setKeepText: (keepText: boolean) => void;
 };
 
 /** No Crop tool on screen, and nothing of it left over. */
@@ -146,6 +163,44 @@ export const useEditor = create<EditorState>()(
         }));
       };
 
+      /**
+       * Settles on what `make` gives, once the tools it needs have run. `make` is asked again afterwards, because
+       * only then is the content's size known. A tool that was off and fails changes nothing; one that was on is
+       * dropped, with the rest of the change kept.
+       */
+      const arrive = (make: () => Recipe, phase: Phase, after?: () => void): void | Promise<void> => {
+        const { image, recipe: before } = get();
+        if (!image || !before) return;
+        const next = make();
+        const key = toolsKey(image, next);
+        const cuts = (image.cuts ??= new Map());
+        if (cuts.has(key) || (!next.removeBackground && timesLarger(image, next) === 1)) {
+          settle(next, phase);
+          return after?.();
+        }
+        endNudges();
+        set({ loading: true });
+        return runTools(image.id, next)
+          .then(
+            (box) => {
+              cuts.set(key, box);
+              return arrive(make, phase, after);
+            },
+            (e) => {
+              get().setNotice({ kind: e === NO_SUBJECT ? "note" : "error", text: String(e) });
+              if (e === ENHANCE_FAILED) {
+                if (!before.enhance.on) return;
+                return arrive(() => {
+                  const made = make();
+                  return fitted(image, { ...made, enhance: { ...made.enhance, on: false } });
+                }, phase, after);
+              }
+              if (before.removeBackground && next.removeBackground) return arrive(() => withRemoveBackground(image, make(), null), phase, after);
+            },
+          )
+          .finally(() => set({ loading: false, draft: null }));
+      };
+
       const step = (direction: "undo" | "redo") => {
         // With the Crop tool open, Undo only closes it.
         if (get().cropBox) return set(NO_CROP);
@@ -169,15 +224,20 @@ export const useEditor = create<EditorState>()(
         viewport: { width: 0, height: 0 },
         // The same as `Settings::default()` in src-tauri/src/settings.rs, until the saved ones arrive.
         settings: { scrollZoom: "automatic", snapDistance: 8 },
-        openImage: (image) => {
+        tools: null,
+        keepText: true,
+        openImage: (opened) => {
           endNudges();
-          const recipe = image.suggestions.sticker;
+          const { sticker: recipe, packIcon } = opened.suggestions;
+          const image: Opened = { ...opened, cuts: new Map() };
+          // Rust has tried out their Enhance. Nothing is cut out in them, so the box is never looked at.
+          for (const r of [recipe, packIcon]) image.cuts!.set(toolsKey(image, r), contentRect(image, r));
           set({ image, recipe, draft: null, phase: "suggestion", lock: lockedSide(recipe.canvas, "width"), saveOpen: false, saved: null, ...NO_CROP });
           history().clear();
         },
         commit: (change) => {
           const { image, recipe } = get();
-          if (image && recipe) settle(change(recipe, image), "editing");
+          if (image && recipe) return arrive(() => withEnhanceSettled(image, recipe, change(recipe, image)), "editing");
         },
         preview: (change) => set((s) => (s.image && s.recipe ? { draft: change(s.recipe, s.image) } : {})),
         commitDraft: () => {
@@ -210,7 +270,9 @@ export const useEditor = create<EditorState>()(
         setOutput: (output) => {
           const s = get();
           if (!s.image || !s.recipe || s.recipe.output === output) return;
-          settle(hasEdits(s) ? withOutput(s.image, s.recipe, output) : s.image.suggestions[output], s.phase);
+          const { image, recipe, phase } = s;
+          if (!hasEdits(s)) return settle(image.suggestions[output], phase);
+          void arrive(() => withEnhanceSettled(image, recipe, withOutput(image, recipe, output)), phase);
         },
         lockSide: (lock) => {
           const { image, recipe } = get();
@@ -226,8 +288,8 @@ export const useEditor = create<EditorState>()(
           // The box still around everything means there is nothing to crop.
           const everything = JSON.stringify(cropBox) === JSON.stringify(drawnRect(image, recipe));
           // The Recipe first: with the applied box up before it, the old pixels would count as the new ones.
-          if (!everything) settle(cropped(image, recipe, cropBox), "editing");
-          set({ ...NO_CROP, appliedBox: everything ? null : cropBox });
+          if (everything) return set(NO_CROP);
+          void arrive(() => withEnhanceSettled(image, recipe, cropped(image, recipe, cropBox)), "editing", () => set({ ...NO_CROP, appliedBox: cropBox }));
         },
         cancelCrop: () => set(NO_CROP),
         endApply: () => set({ appliedBox: null }),
@@ -251,6 +313,8 @@ export const useEditor = create<EditorState>()(
         },
         setViewport: (viewport) => set({ viewport }),
         setSettings: (settings) => set({ settings }),
+        setTools: (tools) => set({ tools }),
+        setKeepText: (keepText) => set({ keepText }),
       };
     },
     {

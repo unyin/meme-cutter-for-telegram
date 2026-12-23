@@ -1,27 +1,33 @@
 // The inspector (spec 5.4): one section per part of the Recipe. Nothing in it appears or disappears; what
 // doesn't apply is disabled, so the layout is the same for every image.
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import {
   CaretsToAxisDashedHorizontal, CaretsToAxisDashedVertical, ChevronLeft, ChevronRight, Crop, Crosshair, Lock, RotateCcw, RotateCw,
   Shrink, Square,
 } from "lucide-react";
+import type { EnhanceFactor } from "@/bindings/EnhanceFactor";
 import type { OpenedImage } from "@/bindings/OpenedImage";
 import type { Recipe } from "@/bindings/Recipe";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
 import { Toggle } from "@/components/ui/toggle";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { INSPECTOR_WIDTH } from "./CanvasView";
 import { turn } from "./commands";
+import { enhanceTimes, FACTORS, suggestedTimes, timesAllowed } from "./enhance";
 import {
-  canTrim, centred, drawnSize, type Edge, filled, fitted, MAX_SCALE, MIN_SCALE, overhang, shrunkToContent, type Side,
-  squareCanvas, STICKER_SIDE, type Turn, uncropped, withCanvasSide, withDrawnSide, withScale, withTrim, withTypedPosition,
+  canTrim, centred, drawnSize, type Edge, filled, fitted, MAX_SCALE, MIN_SCALE, overhang, shrunkToContent, type Side, sourceRect,
+  squareCanvas, STICKER_SIDE, type Turn, uncropped, withCanvasSide, withDrawnSide, withRemoveBackground, withScale, withTrim, withTypedPosition,
 } from "./geometry";
 import { IconButton } from "./IconButton";
 import { FillIcon, FitIcon, SIDE_ICON } from "./icons";
 import { NumberBox } from "./NumberBox";
 import { shownRecipe, useEditor } from "./store";
+import { downloadModel } from "./tools";
 
 type SectionProps = { image: OpenedImage; recipe: Recipe };
 
@@ -31,6 +37,19 @@ const Row = ({ children }: { children: ReactNode }) => <div className="flex h-7 
 const RowLabel = ({ children }: { children: ReactNode }) => (
   <span className="flex w-14 items-center justify-between text-xs text-muted-foreground">{children}</span>
 );
+
+/**
+ * A slider whose value takes a tool to apply: while it is dragged only the thumb and `readout` move, and the change
+ * is made on release.
+ */
+function useLateSlider(value: number, onRelease: (v: number) => void | Promise<void>) {
+  const [dragged, setDragged] = useState<number | null>(null);
+  return {
+    readout: dragged ?? value,
+    onValueChange: (v: number | readonly number[]) => setDragged(first(v)),
+    onValueCommitted: (v: number | readonly number[]) => void Promise.resolve(onRelease(first(v))).finally(() => setDragged(null)),
+  };
+}
 
 /** `sizing` is the button beside the side's box in the Size section. */
 const SIDES: { side: Side; label: string; sizing: { label: string; Icon: typeof FitIcon; apply: typeof fitted } }[] = [
@@ -46,6 +65,10 @@ function FrameSection({ image, recipe }: SectionProps) {
   const animated = count > 1;
   // Only the frame changes, so every edit stays.
   const showing = (next: number) => (r: Recipe) => ({ ...r, frame: next });
+  // With a tool on, every frame costs a run of it, so the picture waits for the release.
+  const slow = recipe.enhance.on || recipe.removeBackground !== null;
+  const late = useLateSlider(frame, (v) => commit(showing(v)));
+  const shown = slow ? late.readout : frame;
   return (
     <>
       <Row>
@@ -57,16 +80,16 @@ function FrameSection({ image, recipe }: SectionProps) {
           className="flex-1"
           min={0}
           max={Math.max(count - 1, 1)}
-          value={[frame]}
+          value={[shown]}
           disabled={!animated}
-          onValueChange={(v) => preview(showing(first(v)))}
-          onValueCommitted={commitDraft}
+          onValueChange={slow ? late.onValueChange : (v) => preview(showing(first(v)))}
+          onValueCommitted={slow ? late.onValueCommitted : commitDraft}
         />
         <IconButton variant="outline" size="icon-sm" label="Next frame" disabled={frame >= count - 1} onClick={() => commit(showing(frame + 1))}>
           <ChevronRight />
         </IconButton>
         <span className={cn("w-20 text-right text-sm whitespace-nowrap tabular-nums", !animated && "text-muted-foreground")}>
-          {frame + 1} of {count}
+          {shown + 1} of {count}
         </span>
       </Row>
       <p className={cn("text-xs text-muted-foreground", !animated && "invisible")}>Saves as a still image</p>
@@ -181,6 +204,50 @@ function SizeSection({ image, recipe }: SectionProps) {
   );
 }
 
+/** The section's own title is its first row, with the switch beside it. */
+function EnhanceSection({ image, recipe }: SectionProps) {
+  const tools = useEditor((s) => s.tools);
+  const { commit } = useEditor.getState();
+  const { enhance, output } = recipe;
+  const size = sourceRect(image, recipe);
+  const suggested = suggestedTimes(size, output);
+  const why = tools?.enhance ?? (suggested === null ? "Already large enough" : null);
+  const off = tools === null || why !== null;
+  const shown = suggested && enhanceTimes({ ...enhance, on: true }, size, output);
+  const turnOn = (next: { on: boolean; factor?: EnhanceFactor }) => {
+    if (next.on && tools?.needsDownload) return void downloadModel();
+    void commit((r) => ({ ...r, enhance: { ...r.enhance, ...next } }));
+  };
+  return (
+    <>
+      <div className="flex h-5 items-center gap-2">
+        <SectionTitle>Enhance</SectionTitle>
+        <span className="flex-1 truncate text-right text-xs text-muted-foreground" title={why ?? undefined}>{why}</span>
+        <Switch aria-label="Enhance" checked={enhance.on && !off} disabled={off} onCheckedChange={(on) => turnOn({ on })} />
+      </div>
+      <ToggleGroup variant="outline" size="sm" spacing={0} className="w-full" aria-label="Enhance factor" value={shown ? [String(shown)] : []}>
+        {FACTORS.map(({ factor, times }) => {
+          const tooBig = !timesAllowed(size, times);
+          return (
+            // The title is on a wrapper, because a disabled button shows none.
+            <span key={factor} className="flex-1" title={why ?? (tooBig ? `${times}× needs an image 256 px or smaller` : undefined)}>
+              <ToggleGroupItem
+                value={String(times)}
+                className={cn("relative w-full rounded-none", !enhance.on && "aria-pressed:text-muted-foreground")}
+                disabled={off || tooBig}
+                onClick={() => turnOn({ on: true, factor })}
+              >
+                {times}×
+                <span className={cn("absolute top-1 right-1 size-1.5 rounded-full bg-primary transition-opacity", times !== suggested && "opacity-0")} title="Suggested" />
+              </ToggleGroupItem>
+            </span>
+          );
+        })}
+      </ToggleGroup>
+    </>
+  );
+}
+
 const OVERHANG: { edge: Edge; letter: string }[] = [
   { edge: "top", letter: "T" },
   { edge: "right", letter: "R" },
@@ -235,6 +302,55 @@ function trimNote(image: OpenedImage, recipe: Recipe): string {
   return "Cuts transparent edges";
 }
 
+const MAX_EDGE = 3;
+
+function RemoveBackgroundRows({ image, recipe }: SectionProps) {
+  const tools = useEditor((s) => s.tools);
+  const keepText = useEditor((s) => s.keepText);
+  const cropping = useEditor((s) => s.cropBox !== null);
+  const { commit, setKeepText } = useEditor.getState();
+  const on = recipe.removeBackground;
+  const late = useLateSlider(on?.edge ?? 0, (edge) => commit((r) => withRemoveBackground(image, r, r.removeBackground && { ...r.removeBackground, edge })));
+  const why = tools?.removeBackground ?? undefined;
+  const off = tools === null || why !== undefined || cropping;
+  return (
+    <>
+      <Row>
+        <span title={why}>
+          <Toggle
+            variant="outline"
+            size="sm"
+            className="w-38 aria-pressed:border-primary"
+            pressed={on !== null}
+            disabled={off}
+            onPressedChange={(pressed) => commit((r) => withRemoveBackground(image, r, pressed ? { keepText, edge: 0 } : null))}
+          >
+            Remove background
+          </Toggle>
+        </span>
+        <label className="flex items-center gap-2 text-xs" title="Keeps captions when the background is removed">
+          <Checkbox checked={keepText} disabled={off} onCheckedChange={setKeepText} />
+          Keep text
+        </label>
+      </Row>
+      <Row>
+        <RowLabel>Edge</RowLabel>
+        <Slider
+          aria-label="Edge"
+          className="flex-1"
+          min={0}
+          max={MAX_EDGE}
+          value={[late.readout]}
+          disabled={off || on === null}
+          onValueChange={late.onValueChange}
+          onValueCommitted={late.onValueCommitted}
+        />
+        <span className={cn("w-10 text-right text-sm tabular-nums", on === null && "text-muted-foreground")}>{late.readout} px</span>
+      </Row>
+    </>
+  );
+}
+
 function ToolsSection({ image, recipe }: SectionProps) {
   const cropBox = useEditor((s) => s.cropBox);
   const { commit, openCrop, applyCrop, cancelCrop } = useEditor.getState();
@@ -254,6 +370,7 @@ function ToolsSection({ image, recipe }: SectionProps) {
         </Toggle>
         <span className="text-xs text-muted-foreground">{trimNote(image, recipe)}</span>
       </Row>
+      <RemoveBackgroundRows image={image} recipe={recipe} />
       <Row>
         {cropBox ? (
           <>
@@ -281,11 +398,15 @@ function ToolsSection({ image, recipe }: SectionProps) {
   );
 }
 
-const SECTIONS = [
+const SectionTitle = ({ children }: { children: ReactNode }) => (
+  <h3 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{children}</h3>
+);
+
+const SECTIONS: { title: string; Content: (props: SectionProps) => ReactNode; ownTitle?: boolean }[] = [
   { title: "Frame", Content: FrameSection },
   { title: "Canvas", Content: CanvasSection },
   { title: "Size", Content: SizeSection },
-  { title: "Enhance" },
+  { title: "Enhance", Content: EnhanceSection, ownTitle: true },
   { title: "Position", Content: PositionSection },
   { title: "Tools", Content: ToolsSection },
 ];
@@ -305,15 +426,15 @@ export function Inspector() {
       className={cn("absolute inset-y-0 right-0 flex flex-col overflow-y-auto border-l bg-card transition-[opacity,visibility]", !open && "invisible opacity-0")}
       inert={!open}
     >
-      {SECTIONS.map(({ title, Content }, i) => {
+      {SECTIONS.map(({ title, Content, ownTitle }, i) => {
         // The Crop tool is finished with its own buttons first; nothing else can change under its box.
         const paused = cropping && title !== "Tools";
         return (
           <div key={title} inert={paused} className={cn("transition-opacity", paused && "opacity-50")}>
             {i > 0 && <Separator />}
             <section className="flex min-h-16 flex-col gap-2 px-4 py-3">
-              <h3 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{title}</h3>
-              {Content && image && recipe && <Content image={image} recipe={recipe} />}
+              {!(ownTitle && image && recipe) && <SectionTitle>{title}</SectionTitle>}
+              {image && recipe && <Content image={image} recipe={recipe} />}
             </section>
           </div>
         );

@@ -35,13 +35,12 @@ pub struct Worker {
 }
 
 impl Worker {
-    pub fn spawn() -> Self {
+    pub fn spawn(mut pipeline: Pipeline) -> Self {
         let shared: Shared = Arc::default();
         let theirs = Arc::clone(&shared);
         thread::Builder::new()
             .name("pixel-worker".into())
             .spawn(move || {
-                let mut pipeline = Pipeline::default();
                 let (lock, ready) = &*theirs;
                 loop {
                     let job = {
@@ -119,13 +118,13 @@ mod tests {
 
     #[test]
     fn runs_a_job() {
-        let w = Worker::spawn();
+        let w = Worker::spawn(Pipeline::default());
         assert_eq!(w.request(|_| Ok(7)).recv().unwrap(), Ok(7));
     }
 
     #[test]
     fn a_panicking_job_answers_with_an_error_and_the_worker_carries_on() {
-        let w = Worker::spawn();
+        let w = Worker::spawn(Pipeline::default());
         let crash = |_: &mut Pipeline| -> Result<i32, String> { panic!("a job that panics, on purpose") };
         let wait = |rx: mpsc::Receiver<Result<i32, String>>| rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(wait(w.request(crash)), Err(PANICKED.to_string()));
@@ -136,7 +135,7 @@ mod tests {
 
     #[test]
     fn only_the_latest_waiting_job_runs() {
-        let w = Worker::spawn();
+        let w = Worker::spawn(Pipeline::default());
         let started = Arc::new(Barrier::new(2));
         let release = Arc::new(Barrier::new(2));
         let (s, r) = (Arc::clone(&started), Arc::clone(&release));
@@ -156,7 +155,7 @@ mod tests {
 
     #[test]
     fn a_kept_job_is_never_replaced_and_goes_first() {
-        let w = Worker::spawn();
+        let w = Worker::spawn(Pipeline::default());
         let started = Arc::new(Barrier::new(2));
         let release = Arc::new(Barrier::new(2));
         let (s, r) = (Arc::clone(&started), Arc::clone(&release));

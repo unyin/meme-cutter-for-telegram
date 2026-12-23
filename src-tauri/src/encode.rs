@@ -168,7 +168,7 @@ mod tests {
         let mut pipeline = Pipeline::default();
         pipeline.load(Source { frames: vec![frame] });
         for output in [Output::Sticker, Output::PackIcon] {
-            let recipe = suggest(content.width, content.height, output);
+            let recipe = suggest(content.width, content.height, output, false);
             let composed = compose(&pipeline.render(&recipe).unwrap(), recipe.canvas, recipe.placement);
             for format in FORMATS {
                 let what = format!("{name} {output:?} {format:?}");

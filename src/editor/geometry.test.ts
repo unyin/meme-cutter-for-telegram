@@ -4,7 +4,7 @@ import type { Recipe } from "@/bindings/Recipe";
 import {
   boxFromScreen, boxToScreen, canTrim, centred, contentRect, cropped, drawnRect, drawnSize, filled, fitted, type ImageInfo,
   lockedSide, overhang, placedAt, shrunkToContent, squareCanvas, trimBox, type Turn, turnedImage, uncropped, untouched,
-  withCanvasSide, withDraggedEdge, withDrawnSide, withOutput, withScale, withTrim, withTypedPosition,
+  toolsKey, withCanvasSide, withDraggedEdge, withDrawnSide, withEnhanceSettled, withOutput, withRemoveBackground, withScale, withTrim, withTypedPosition,
 } from "./geometry";
 
 /** 300 × 200 with see-through edges: 20 left, 10 top, 40 right, 30 bottom. */
@@ -231,4 +231,54 @@ test("switching the output keeps the content the same way off the centre", () =>
   const icon = withOutput(image, base, "packIcon");
   expect([icon.canvas, at(icon)]).toEqual([{ width: 100, height: 100 }, { x: -100, y: -50 }]);
   expect(withOutput(image, icon, "sticker")).toEqual(base);
+});
+
+/** 300 × 200, enlarged 2× by the suggested factor (240 × 160 without its see-through edges: 4×). */
+const enhanced = (r: Recipe): Recipe => withEnhanceSettled(image, r, { ...r, enhance: { on: true, factor: "suggested" } });
+
+test("Enhance makes its pixels the new 100% and Fits; turning it off goes back to the image's own size", () => {
+  const on = enhanced(base);
+  expect(contentRect(image, on)).toEqual({ x: 0, y: 0, width: 600, height: 400 });
+  expect(drawnRect(image, on)).toEqual({ x: 0, y: 85, width: 512, height: 341 });
+  // Without the see-through edges the image is smaller, so the suggested factor is a bigger one.
+  expect(contentRect(image, enhanced({ ...base, trim: true }))).toEqual({ x: 80, y: 40, width: 960, height: 640 });
+  expect(withEnhanceSettled(image, on, { ...on, enhance: { ...on.enhance, on: false } }).placement).toEqual(base.placement);
+});
+
+test("Enhance: the same factor keeps the Placement, a Crop with another one Fits, and a large image turns it off", () => {
+  const on = enhanced(base);
+  const off = withScale(image, on, 50);
+  expect(withEnhanceSettled(image, on, off)).toBe(off);
+  const small = withEnhanceSettled(image, on, cropped(image, on, { x: 100, y: 100, width: 200, height: 200 }));
+  expect(small.enhance.on).toBe(true);
+  expect(drawnRect(image, small)).toEqual({ x: 0, y: 0, width: 512, height: 512 });
+  const icon = withEnhanceSettled(image, on, withOutput(image, on, "packIcon"));
+  expect(icon.enhance.on).toBe(false);
+  expect(drawnRect(image, icon)).toEqual({ x: 0, y: 16, width: 100, height: 67 });
+});
+
+test("a Crop of an enhanced image shows the same pixels in the same place", () => {
+  const on: Recipe = { ...enhanced(base), enhance: { on: true, factor: "x2" } };
+  const box = { x: 101, y: 151, width: 211, height: 133 };
+  const crop = cropped(image, on, box);
+  const k = on.placement.scalePercent / 100;
+  const drawn = drawnRect(image, crop);
+  // Within the two enhanced pixels a source pixel makes.
+  for (const side of ["x", "y", "width", "height"] as const) expect(Math.abs(drawn[side] - box[side])).toBeLessThanOrEqual(2);
+  const left = (r: Recipe) => r.placement.x - contentRect(image, r).x * k;
+  expect(Math.abs(left(crop) - left(on))).toBeLessThanOrEqual(0.5);
+  expect(at(uncropped(image, crop))).toEqual(at(on));
+});
+
+test("what Remove background leaves is the content's size with Trim on, and the pixels that stay don't move", () => {
+  const cut = { x: 30, y: 20, width: 100, height: 80 };
+  const trimmed = withTrim(large, untouched(large, base), true);
+  const wanted = { ...trimmed, removeBackground: { keepText: true, edge: 0 } };
+  const known: ImageInfo = { ...large, cuts: new Map([[toolsKey(large, wanted), cut]]) };
+  const on = withRemoveBackground(known, trimmed, wanted.removeBackground);
+  expect(contentRect(known, on)).toEqual(cut);
+  expect(at(on)).toEqual({ x: trimmed.placement.x + 30, y: trimmed.placement.y + 20 });
+  expect(at(withRemoveBackground(known, on, null))).toEqual(at(trimmed));
+  expect(contentRect(known, { ...on, trim: false })).toEqual({ x: 0, y: 0, width: 1080, height: 720 });
+  expect(canTrim(known, on)).toBe(true);
 });

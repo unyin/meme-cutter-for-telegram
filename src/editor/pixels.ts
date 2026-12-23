@@ -4,17 +4,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { OpenedImage } from "@/bindings/OpenedImage";
 import type { Recipe } from "@/bindings/Recipe";
-import { canTrim, type ImageInfo } from "./geometry";
+import { type ImageInfo, toolsKey, trimsAfterTools } from "./geometry";
 
 type Image = ImageInfo & Pick<OpenedImage, "id">;
 
 /**
  * What of the Recipe changes pixels, but for the Scale: with only that different, a bitmap can be stretched.
- * The output, Canvas and Placement don't, and Trim only when it cuts something (a Crop overrides it).
+ * The Canvas and Placement don't, and Trim only when it cuts something (a Crop overrides it).
  */
 export function shapeKey(image: Image, r: Recipe): string {
-  const { output: _output, canvas: _canvas, placement: _placement, ...rest } = r;
-  return JSON.stringify({ imageId: image.id, ...rest, trim: r.trim && !r.crop && canTrim(image, r) });
+  return `${image.id} ${toolsKey(image, r)} ${trimsAfterTools(r)}`;
 }
 
 /** Only these fields need a new bitmap; moving the content or resizing the Canvas never does. */

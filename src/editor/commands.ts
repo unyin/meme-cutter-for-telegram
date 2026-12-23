@@ -7,12 +7,13 @@ import type { Settings } from "@/bindings/Settings";
 import { type Turn, turnedImage } from "./geometry";
 import { importing, openWithDialog } from "./import";
 import { useEditor } from "./store";
+import { askForTools } from "./tools";
 import { stepZoom, zoomTo } from "./view";
 
 /** Turns or flips the image. Works from the Suggestion too: changing it by hand is Adjust. */
 export function turn(how: Turn) {
   const { cropBox, draft, commit } = useEditor.getState();
-  if (!cropBox && !draft) commit((r, image) => turnedImage(image, r, how));
+  if (!cropBox && !draft) void commit((r, image) => turnedImage(image, r, how));
 }
 
 /**
@@ -89,7 +90,9 @@ export function onKeyDown(e: KeyboardEvent) {
 export function useCommands() {
   useEffect(() => {
     const { setSettings, setNotice } = useEditor.getState();
-    invoke<Settings>("settings").then(setSettings, (e) => setNotice({ kind: "error", text: String(e) }));
+    const report = (e: unknown) => setNotice({ kind: "error", text: String(e) });
+    invoke<Settings>("settings").then(setSettings, report);
+    askForTools().catch(report);
     const unlisten = [
       listen<MenuCommand>("menu", ({ payload }) => onMenu(payload)),
       listen<Settings>("settings", ({ payload }) => setSettings(payload)),
