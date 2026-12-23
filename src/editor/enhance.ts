@@ -15,9 +15,13 @@ export const FACTORS: { factor: EnhanceFactor; times: number }[] = [
   { factor: "x8", times: 8 },
   { factor: "x16", times: 16 },
 ];
-const MAX_FOR_TWO_PASSES = 256;
+/** 8× and 16× take two passes; the other places with this limit are named beside it in src-tauri/src/enhance.rs. */
+export const MAX_FOR_TWO_PASSES = 256;
 
 const longest = ({ width, height }: Size) => Math.max(width, height);
+
+/** How many times the factor the user picked enlarges; `undefined` while it is the suggested one. */
+const pickedTimes = ({ factor }: Enhance) => FACTORS.find((f) => f.factor === factor)?.times;
 
 /** The smallest factor that reaches the target, else the biggest; `null` when the image is large enough already. */
 export function suggestedTimes(size: Size, output: Output): number | null {
@@ -33,13 +37,13 @@ export const timesAllowed = (size: Size, times: number) => times <= 4 || longest
 export function enhanceTimes(enhance: Enhance, size: Size, output: Output): number {
   const suggested = enhance.on ? suggestedTimes(size, output) : null;
   if (suggested === null) return 1;
-  const picked = FACTORS.find(({ factor }) => factor === enhance.factor)?.times;
+  const picked = pickedTimes(enhance);
   return picked && timesAllowed(size, picked) ? picked : suggested;
 }
 
 /** Off once the image is large enough, and back to the suggested factor when the size rules out the picked one. */
 export function validEnhance(enhance: Enhance, size: Size, output: Output): Enhance {
   if (suggestedTimes(size, output) === null) return enhance.on ? { ...enhance, on: false } : enhance;
-  const picked = FACTORS.find(({ factor }) => factor === enhance.factor)?.times;
+  const picked = pickedTimes(enhance);
   return picked && !timesAllowed(size, picked) ? { ...enhance, factor: "suggested" } : enhance;
 }

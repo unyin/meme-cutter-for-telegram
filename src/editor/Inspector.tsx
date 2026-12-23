@@ -1,5 +1,5 @@
-// The inspector (spec 5.4): one section per part of the Recipe. Nothing in it appears or disappears; what
-// doesn't apply is disabled, so the layout is the same for every image.
+// The inspector (spec 5.4): one section per part of the Recipe. Everything keeps its place: what doesn't apply is
+// disabled, and a text that comes and goes fades in a space of its own, so the layout is the same for every image.
 import { type ReactNode, useState } from "react";
 import {
   CaretsToAxisDashedHorizontal, CaretsToAxisDashedVertical, ChevronLeft, ChevronRight, Crop, Crosshair, Lock, RotateCcw, RotateCw,
@@ -16,18 +16,19 @@ import { Switch } from "@/components/ui/switch";
 import { Toggle } from "@/components/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
+import { downloadModel } from "./availability";
 import { INSPECTOR_WIDTH } from "./CanvasView";
 import { turn } from "./commands";
-import { enhanceTimes, FACTORS, suggestedTimes, timesAllowed } from "./enhance";
+import { enhanceTimes, FACTORS, MAX_FOR_TWO_PASSES, suggestedTimes, timesAllowed } from "./enhance";
 import {
-  canTrim, centred, drawnSize, type Edge, filled, fitted, MAX_SCALE, MIN_SCALE, overhang, shrunkToContent, type Side, sourceRect,
-  squareCanvas, STICKER_SIDE, type Turn, uncropped, withCanvasSide, withDrawnSide, withRemoveBackground, withScale, withTrim, withTypedPosition,
+  centred, drawnSize, type Edge, filled, fitted, MAX_SCALE, MIN_SCALE, overhang, shrunkToContent, type Side, sourceRect, squareCanvas,
+  STICKER_SIDE, trimNote, type Turn, uncropped, withCanvasSide, withDrawnSide, withFrame, withRemoveBackground, withScale, withTrim,
+  withTypedPosition,
 } from "./geometry";
 import { IconButton } from "./IconButton";
 import { FillIcon, FitIcon, SIDE_ICON } from "./icons";
 import { NumberBox } from "./NumberBox";
 import { shownRecipe, useEditor } from "./store";
-import { downloadModel } from "./tools";
 
 type SectionProps = { image: OpenedImage; recipe: Recipe };
 
@@ -63,8 +64,7 @@ function FrameSection({ image, recipe }: SectionProps) {
   const count = image.trimBoxes.length;
   const { frame } = recipe;
   const animated = count > 1;
-  // Only the frame changes, so every edit stays.
-  const showing = (next: number) => (r: Recipe) => ({ ...r, frame: next });
+  const showing = (next: number) => (r: Recipe) => withFrame(image, r, next);
   // With a tool on, every frame costs a run of it, so the picture waits for the release.
   const slow = recipe.enhance.on || recipe.removeBackground !== null;
   const late = useLateSlider(frame, (v) => commit(showing(v)));
@@ -214,7 +214,7 @@ function EnhanceSection({ image, recipe }: SectionProps) {
   const why = tools?.enhance ?? (suggested === null ? "Already large enough" : null);
   const off = tools === null || why !== null;
   const shown = suggested && enhanceTimes({ ...enhance, on: true }, size, output);
-  const turnOn = (next: { on: boolean; factor?: EnhanceFactor }) => {
+  const setEnhance = (next: { on: boolean; factor?: EnhanceFactor }) => {
     if (next.on && tools?.needsDownload) return void downloadModel();
     void commit((r) => ({ ...r, enhance: { ...r.enhance, ...next } }));
   };
@@ -224,18 +224,23 @@ function EnhanceSection({ image, recipe }: SectionProps) {
         <SectionTitle>Enhance</SectionTitle>
         <span
           title={why ?? undefined}
-          className={cn("flex-1 truncate text-right text-xs", tools?.enhance ? "text-muted-foreground" : "text-amber-400")}
+          aria-hidden={why === null}
+          className={cn(
+            "flex-1 truncate text-right text-xs transition-[color,opacity]",
+            tools?.enhance ? "text-muted-foreground" : "text-amber-400",
+            why === null && "opacity-0",
+          )}
         >
-          {why}
+          {why ?? "Already large enough"}
         </span>
-        <Switch aria-label="Enhance" checked={enhance.on && !off} disabled={off} onCheckedChange={(on) => turnOn({ on })} />
+        <Switch aria-label="Enhance" checked={enhance.on && !off} disabled={off} onCheckedChange={(on) => setEnhance({ on })} />
       </div>
       <ToggleGroup variant="outline" size="sm" spacing={0} className="w-full" aria-label="Enhance factor" value={shown ? [String(shown)] : []}>
         {FACTORS.map(({ factor, times }) => {
           const tooBig = !timesAllowed(size, times);
           return (
             // The title is on a wrapper, because a disabled button shows none.
-            <span key={factor} className="group/factor -ml-px flex-1 first:ml-0" title={why ?? (tooBig ? `${times}× needs an image 256 px or smaller` : undefined)}>
+            <span key={factor} className="group/factor -ml-px flex-1 first:ml-0" title={why ?? (tooBig ? `${times}× needs an image ${MAX_FOR_TWO_PASSES} px or smaller` : undefined)}>
               <ToggleGroupItem
                 value={String(times)}
                 className={cn(
@@ -243,10 +248,10 @@ function EnhanceSection({ image, recipe }: SectionProps) {
                   enhance.on ? "aria-pressed:border-primary!" : "aria-pressed:text-muted-foreground",
                 )}
                 disabled={off || tooBig}
-                onClick={() => turnOn({ on: true, factor })}
+                onClick={() => setEnhance({ on: true, factor })}
               >
                 {times}×
-                <span className={cn("absolute top-1 right-1 size-1.5 rounded-full bg-primary transition-opacity", times !== suggested && "opacity-0")} title="Suggested" />
+                <span className={cn("absolute top-1 right-1 size-1.5 rounded-full bg-primary transition-opacity", times !== suggested && "opacity-0")} title={times === suggested ? "Suggested" : undefined} />
               </ToggleGroupItem>
             </span>
           );
@@ -303,13 +308,6 @@ const TURNS: { how: Turn; label: string; Icon: typeof RotateCw }[] = [
   { how: "flipVertical", label: "Flip vertical", Icon: CaretsToAxisDashedHorizontal },
 ];
 
-/** Why Trim can't do anything, or what it does (spec 6.5). */
-function trimNote(image: OpenedImage, recipe: Recipe): string {
-  if (recipe.crop) return "Off while a crop is applied";
-  if (!canTrim(image, recipe)) return "No transparent edges to trim";
-  return "Cuts transparent edges";
-}
-
 const MAX_EDGE = 3;
 
 function RemoveBackgroundRows({ image, recipe }: SectionProps) {
@@ -317,8 +315,8 @@ function RemoveBackgroundRows({ image, recipe }: SectionProps) {
   const keepText = useEditor((s) => s.keepText);
   const cropping = useEditor((s) => s.cropBox !== null);
   const { commit, setKeepText } = useEditor.getState();
-  const on = recipe.removeBackground;
-  const late = useLateSlider(on?.edge ?? 0, (edge) => commit((r) => withRemoveBackground(image, r, r.removeBackground && { ...r.removeBackground, edge })));
+  const cutOut = recipe.removeBackground;
+  const late = useLateSlider(cutOut?.edge ?? 0, (edge) => commit((r) => withRemoveBackground(image, r, r.removeBackground && { ...r.removeBackground, edge })));
   const why = tools?.removeBackground ?? undefined;
   const off = tools === null || why !== undefined || cropping;
   return (
@@ -329,7 +327,7 @@ function RemoveBackgroundRows({ image, recipe }: SectionProps) {
             variant="outline"
             size="sm"
             className="w-38 aria-pressed:border-primary"
-            pressed={on !== null}
+            pressed={cutOut !== null}
             disabled={off}
             onPressedChange={(pressed) => commit((r) => withRemoveBackground(image, r, pressed ? { keepText, edge: 0 } : null))}
           >
@@ -349,11 +347,11 @@ function RemoveBackgroundRows({ image, recipe }: SectionProps) {
           min={0}
           max={MAX_EDGE}
           value={[late.readout]}
-          disabled={off || on === null}
+          disabled={off || cutOut === null}
           onValueChange={late.onValueChange}
           onValueCommitted={late.onValueCommitted}
         />
-        <span className={cn("w-10 text-right text-sm tabular-nums", on === null && "text-muted-foreground")}>{late.readout} px</span>
+        <span className={cn("w-10 text-right text-sm tabular-nums transition-colors", cutOut === null && "text-muted-foreground")}>{late.readout} px</span>
       </Row>
     </>
   );
@@ -362,25 +360,36 @@ function RemoveBackgroundRows({ image, recipe }: SectionProps) {
 function ToolsSection({ image, recipe }: SectionProps) {
   const cropBox = useEditor((s) => s.cropBox);
   const { commit, openCrop, applyCrop, cancelCrop } = useEditor.getState();
-  const trimmable = !recipe.crop && canTrim(image, recipe);
+  const note = trimNote(image, recipe);
+  const trimmable = note === "";
+  // The last box there was, whose size stays while its text fades out.
+  const [sized, setSized] = useState(cropBox);
+  if (cropBox && cropBox !== sized) setSized(cropBox);
+  // The last note there was, likewise.
+  const [noted, setNoted] = useState(note);
+  if (note && note !== noted) setNoted(note);
   return (
     <>
       <div className="flex justify-between">
         <SectionTitle>Tools</SectionTitle>
-        {cropBox && <span className="text-xs leading-4 text-muted-foreground tabular-nums">{cropBox.width} × {cropBox.height} px</span>}
+        <span aria-hidden={!cropBox} className={cn("text-xs leading-4 text-muted-foreground tabular-nums transition-opacity", !cropBox && "opacity-0")}>
+          {sized && `${sized.width} × ${sized.height} px`}
+        </span>
       </div>
       <Row>
         <Toggle
           variant="outline"
           size="sm"
-          className="w-20 aria-pressed:border-primary"
+          className="w-38 aria-pressed:border-primary"
           pressed={trimmable && recipe.trim}
           disabled={!trimmable || cropBox !== null}
           onPressedChange={(on) => commit((r) => withTrim(image, r, on))}
         >
-          Trim
+          Trim transparency
         </Toggle>
-        <span className="text-xs text-muted-foreground">{trimNote(image, recipe)}</span>
+        <span aria-hidden={!note} className={cn("text-xs text-muted-foreground transition-opacity", !note && "opacity-0")}>
+          {note || noted}
+        </span>
       </Row>
       <RemoveBackgroundRows image={image} recipe={recipe} />
       <div className="flex h-7 items-center gap-1.5">
@@ -444,7 +453,9 @@ export function Inspector() {
             {i > 0 && <Separator />}
             <section className="flex flex-col gap-1.5 px-4 py-2">
               {!(ownTitle && image && recipe) && <SectionTitle>{title}</SectionTitle>}
-              {image && recipe && <Content image={image} recipe={recipe} />}
+              {/* Anew for every image: nothing a control was holding for the last one, a slider's late value
+                  above all, carries over. */}
+              {image && recipe && <Content key={image.id} image={image} recipe={recipe} />}
             </section>
           </div>
         );

@@ -1,48 +1,24 @@
-// The Mac tools as the webview sees them (spec 6.7–6.9): what works here, running them, the model download.
-import { Channel, invoke } from "@tauri-apps/api/core";
-import type { PixelRect } from "@/bindings/PixelRect";
+// Running the Mac tools as the webview sees it (spec 6.7–6.8). Nothing here knows the store: it is handed what
+// it needs.
+import { invoke } from "@tauri-apps/api/core";
 import type { Recipe } from "@/bindings/Recipe";
-import type { Tools } from "@/bindings/Tools";
-import { useEditor } from "./store";
+import type { ToolsAnswer } from "@/bindings/ToolsAnswer";
 
-/** The same texts as in src-tauri/src/tools.rs. */
+/** The notice texts for what an import and `run_tools` can come to (spec 7). */
 export const NO_SUBJECT = "No subject found";
 export const ENHANCE_FAILED = "Enhance failed";
+export const PREPARING = "Preparing text recognition (first time only)";
 
-/** Longer than any run once text recognition is ready, so the notice shows only while macOS prepares it. */
-const SLOW_MS = 1500;
+/** Warm runs take up to 1.8 s, so this shows only while macOS prepares text recognition (30–53 s, once). */
+const SLOW_MS = 3000;
 
-/** Runs the Recipe's tools. Gives what Trim keeps of the result, in its pixels. */
-export async function runTools(imageId: number, recipe: Recipe): Promise<PixelRect> {
-  const { setNotice } = useEditor.getState();
-  const notice = { kind: "note", text: "Preparing text recognition (first time only)" } as const;
-  const slow = recipe.removeBackground?.keepText ? setTimeout(() => setNotice(notice), SLOW_MS) : undefined;
+/** Runs the Recipe's tools. `preparing` gets the text to show while a run takes long, and `undefined` when it ends. */
+export async function runTools(imageId: number, recipe: Recipe, preparing: (text?: string) => void): Promise<ToolsAnswer> {
+  const slow = recipe.removeBackground?.keepText ? setTimeout(preparing, SLOW_MS, PREPARING) : undefined;
   try {
-    return await invoke<PixelRect>("run_tools", { imageId, recipe });
+    return await invoke<ToolsAnswer>("run_tools", { imageId, recipe });
   } finally {
     clearTimeout(slow);
-    if (useEditor.getState().notice === notice) setNotice(null);
-  }
-}
-
-export const askForTools = () => invoke<Tools>("tools").then(useEditor.getState().setTools);
-
-let downloading = false;
-
-/** Fetches the Enhance model beside everything else. Turning Enhance on again after a failure tries again. */
-export async function downloadModel() {
-  if (downloading) return;
-  downloading = true;
-  const { setNotice, setTools } = useEditor.getState();
-  const progress = new Channel<number>();
-  progress.onmessage = (share) => downloading && setNotice({ kind: "note", text: `Downloading the Enhance model: ${Math.round(share * 100)}%` });
-  try {
-    await invoke("download_enhance_model", { progress });
-    setTools(await invoke<Tools>("tools"));
-    downloading = false;
-    setNotice({ kind: "note", text: "Enhance is ready. You can turn it on now." });
-  } catch (e) {
-    downloading = false;
-    setNotice({ kind: "error", text: `The Enhance model could not be downloaded: ${e}` });
+    preparing(undefined);
   }
 }

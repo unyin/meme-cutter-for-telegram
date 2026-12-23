@@ -4,7 +4,8 @@ import type { Recipe } from "@/bindings/Recipe";
 import {
   boxFromScreen, boxToScreen, canTrim, centred, contentRect, cropped, drawnRect, drawnSize, filled, fitted, type ImageInfo,
   lockedSide, overhang, placedAt, shrunkToContent, squareCanvas, trimBox, type Turn, turnedImage, uncropped, untouched,
-  toolsKey, withCanvasSide, withDraggedEdge, withDrawnSide, withEnhanceSettled, withOutput, withRemoveBackground, withScale, withTrim, withTypedPosition,
+  toolsKey, trimNote, withCanvasSide, withDraggedEdge, withDrawnSide, withEnhanceSettled, withFrame, withOutput, withRemoveBackground, withScale,
+  withTrim, withTypedPosition,
 } from "./geometry";
 
 /** 300 × 200 with see-through edges: 20 left, 10 top, 40 right, 30 bottom. */
@@ -281,4 +282,72 @@ test("what Remove background leaves is the content's size with Trim on, and the 
   expect(at(withRemoveBackground(known, on, null))).toEqual(at(trimmed));
   expect(contentRect(known, { ...on, trim: false })).toEqual({ x: 0, y: 0, width: 1080, height: 720 });
   expect(canTrim(known, on)).toBe(true);
+});
+
+test("Fit takes the larger Scale where rounding to whole pixels keeps the other side on the Canvas", () => {
+  // Suggested Stickers with Enhance: 2× of 400 × 133 on 512 × 170, 4× of 250 × 5 on 512 × 10.
+  for (const [width, height, scalePercent, canvas] of [[400, 133, 64, 170], [250, 5, 51.2, 10]]) {
+    const source: ImageInfo = { width, height, trimBoxes: [{ x: 0, y: 0, width, height }] };
+    const suggested: Recipe = {
+      ...base, trim: true, enhance: { on: true, factor: "suggested" }, canvas: { width: 512, height: canvas },
+      placement: { scalePercent, x: 0, y: 0 },
+    };
+    const off = withEnhanceSettled(source, suggested, { ...suggested, enhance: { on: false, factor: "suggested" } });
+    const on = withEnhanceSettled(source, off, { ...off, enhance: { on: true, factor: "suggested" } });
+    expect(drawnSize(source, on)).toEqual({ width: 512, height: canvas });
+    expect(Object.values(overhang(source, on))).toEqual([0, 0, 0, 0]);
+  }
+});
+
+/** Two frames with their subjects in different places, as the tools left them. */
+function cutFrames(trim: boolean) {
+  const whole = { x: 0, y: 0, width: 1080, height: 720 };
+  const start: Recipe = { ...withScale(large, { ...untouched(large, base), trim }, 33.3), removeBackground: { keepText: true, edge: 0 } };
+  const twice: ImageInfo = { ...large, trimBoxes: [whole, whole] };
+  const known: ImageInfo = {
+    ...twice,
+    cuts: new Map([
+      [toolsKey(twice, start), { x: 100, y: 50, width: 301, height: 200 }],
+      [toolsKey(twice, { ...start, frame: 1 }), { x: 17, y: 205, width: 500, height: 333 }],
+    ]),
+  };
+  return { known, start };
+}
+
+test("another frame with Remove background on keeps the visible pixels still, and coming back ends where it began", () => {
+  const { known, start } = cutFrames(true);
+  const k = start.placement.scalePercent / 100;
+  /** Where the Source Image's own corner lies on the Canvas. */
+  const corner = (r: Recipe) => [r.placement.x - contentRect(known, r).x * k, r.placement.y - contentRect(known, r).y * k];
+  let r = start;
+  for (let i = 0; i < 9; i++) {
+    r = withFrame(known, r, i % 2 ? 0 : 1);
+    corner(r).forEach((v, axis) => expect(Math.abs(v - corner(start)[axis])).toBeLessThanOrEqual(1));
+  }
+  expect(withFrame(known, r, 0)).toEqual(start);
+});
+
+test("another frame without Remove background keeps the Placement", () => {
+  const { known, start } = cutFrames(true);
+  const plain = { ...start, removeBackground: null };
+  expect(withFrame(known, plain, 1)).toEqual({ ...plain, frame: 1 });
+});
+
+test("with Remove background on, Trim is off only when the result is known to fill the image", () => {
+  const whole = { x: 0, y: 0, width: 1080, height: 720 };
+  const on: Recipe = { ...untouched(large, base), trim: true, removeBackground: { keepText: true, edge: 0 } };
+  const left = (cut: PixelRect): ImageInfo => ({ ...large, cuts: new Map([[toolsKey(large, on), cut]]) });
+  // Not run yet.
+  expect([canTrim(large, on), trimNote(large, on)]).toEqual([true, ""]);
+  expect([canTrim(left({ ...whole, width: 900 }), on), trimNote(left(whole), on)]).toEqual([true, "Nothing to trim"]);
+  expect(canTrim(left(whole), { ...on, trim: false })).toBe(false);
+  // The source has see-through edges of its own.
+  const edged: ImageInfo = { ...image, cuts: new Map([[toolsKey(image, on), image.trimBoxes[0]]]) };
+  expect(canTrim(edged, on)).toBe(true);
+});
+
+test("the note beside Trim says why it can't be used, and nothing when it can", () => {
+  expect(trimNote(image, base)).toBe("");
+  expect(trimNote(large, base)).toBe("Nothing to trim");
+  expect(trimNote(image, { ...base, crop: { x: 0, y: 0, width: 9, height: 9 } })).toBe("Off while cropped");
 });

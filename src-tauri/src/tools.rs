@@ -1,9 +1,11 @@
 //! Remove background and Enhance, which a small program per OS does for the app (spec 14; helper/CONTRACT.md).
 //! Only macOS has one so far. Everywhere else the controls are shown, disabled, with the reason.
 
+use std::io::Read;
 use std::path::Path;
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ExtendedColorType, ImageEncoder};
@@ -15,24 +17,81 @@ use tauri_plugin_shell::ShellExt;
 use ts_rs::TS;
 
 use crate::pipeline::Image;
+use crate::recipe::PixelRect;
 
-/// What `remove_background` answers when there is nothing to keep: a normal result, shown as a note.
-pub const NO_SUBJECT: &str = "No subject found";
+/// The error of an Enhance that failed, as a render or a Save shows it. `run_tools` answers
+/// `ToolsAnswer::EnhanceFailed` instead, which the webview words itself.
 pub const ENHANCE_FAILED: &str = "Enhance failed";
+/// Shown whatever went wrong: the system's own words mean nothing to a user (they are on stderr).
+const REMOVE_BACKGROUND_FAILED: &str = "Remove background failed";
 
 type Run = dyn Fn(&[&str]) -> Result<Vec<u8>, String> + Send + Sync;
 
 /// Runs one helper command and gives what it wrote to stdout. It blocks, so never call it on the async runtime.
-pub struct Helper(Box<Run>);
+pub struct Helper {
+    run: Box<Run>,
+    work: Arc<Mutex<Work>>,
+}
+
+/// The helper at work on the open image, so that it can be stopped when another one takes its place.
+#[derive(Default)]
+struct Work {
+    /// From then until the worker gets to the new image, whatever is still asked for is for the old one.
+    stopped: bool,
+    process: Option<Child>,
+}
 
 impl Helper {
     /// The one shipped with the app.
     pub fn sidecar(app: AppHandle) -> Self {
-        Helper(Box::new(move |args| {
-            let command = app.shell().sidecar("sticker-helper").map_err(|e| e.to_string())?.args(args);
-            let output = tauri::async_runtime::block_on(command.output()).map_err(|e| e.to_string())?;
-            Ok(output.stdout)
-        }))
+        Self::process(move || app.shell().sidecar("sticker-helper").map(Command::from).map_err(|e| e.to_string()))
+    }
+
+    /// Runs the program `program` gives, a process per command.
+    pub(crate) fn process(program: impl Fn() -> Result<Command, String> + Send + Sync + 'static) -> Self {
+        let work: Arc<Mutex<Work>> = Arc::default();
+        let theirs = Arc::clone(&work);
+        let run = move |args: &[&str]| {
+            let mut command = program()?;
+            command.args(args).stdin(Stdio::null()).stderr(Stdio::null());
+            // Asked once, and the answer is kept: stopping it would leave both tools off for good.
+            if args == ["caps"] {
+                return command.output().map(|output| output.stdout).map_err(|e| e.to_string());
+            }
+            let mut stdout = {
+                let mut work = theirs.lock().unwrap();
+                if work.stopped {
+                    return Err("stopped: another image is being opened".into());
+                }
+                let mut child = command.stdout(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+                let stdout = child.stdout.take().expect("stdout is piped");
+                work.process = Some(child);
+                stdout
+            };
+            let mut answer = Vec::new();
+            // Ends when the helper does, stopped or not. Read without the lock, so that `stop` gets in.
+            let read = stdout.read_to_end(&mut answer);
+            let child = theirs.lock().unwrap().process.take();
+            // Waited for, so that no zombie stays behind.
+            if let Some(mut child) = child {
+                child.wait().map_err(|e| e.to_string())?;
+            }
+            read.map(|_| answer).map_err(|e| e.to_string())
+        };
+        Helper { run: Box::new(run), work }
+    }
+
+    fn stop(&self) {
+        let mut work = self.work.lock().unwrap();
+        work.stopped = true;
+        if let Some(child) = &mut work.process {
+            // It fails only when the helper has ended by itself.
+            let _ = child.kill();
+        }
+    }
+
+    fn resume(&self) {
+        self.work.lock().unwrap().stopped = false;
     }
 
     #[cfg(test)]
@@ -40,9 +99,10 @@ impl Helper {
         Self::fake(|_| Err("no helper".into()))
     }
 
+    /// A stand-in that runs no process, so there is nothing for `stop` to end.
     #[cfg(test)]
     pub fn fake(run: impl Fn(&[&str]) -> Result<Vec<u8>, String> + Send + Sync + 'static) -> Self {
-        Helper(Box::new(run))
+        Helper { run: Box::new(run), work: Arc::default() }
     }
 
     /// The command's one JSON object. The helper reports its own failures in it, as `error`.
@@ -53,7 +113,7 @@ impl Helper {
             Failed { error: String },
             Done(T),
         }
-        match serde_json::from_slice(&(self.0)(args)?).map_err(|e| format!("The helper's answer to {} makes no sense: {e}", args[0]))? {
+        match serde_json::from_slice(&(self.run)(args)?).map_err(|e| format!("The helper's answer to {} makes no sense: {e}", args[0]))? {
             Answer::Failed { error } => Err(error),
             Answer::Done(answer) => Ok(answer),
         }
@@ -86,6 +146,18 @@ pub struct Tools {
     pub needs_download: bool,
 }
 
+/// What running a Recipe's tools came to, for the webview to settle the change with. Outcomes a user can meet are
+/// told apart here; anything else is the command's error.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[ts(export)]
+pub enum ToolsAnswer {
+    /// `trim_box` is what Trim keeps of the result, in its pixels. Without a subject, Remove background has left
+    /// the image uncut, and the box is all of it.
+    Done { trim_box: PixelRect, subject_found: bool },
+    EnhanceFailed,
+}
+
 /// The helper and what it can do on this computer.
 pub struct Toolbox {
     helper: Helper,
@@ -109,37 +181,60 @@ impl Toolbox {
         tools.enhance.is_none() && !tools.needs_download
     }
 
+    /// Another image is about to be opened: ends the helper's work on this one, which may take half a minute, and
+    /// refuses more until `resume`.
+    pub fn stop(&self) {
+        self.helper.stop();
+    }
+
+    /// The worker has got to the new image.
+    pub fn resume(&self) {
+        self.helper.resume();
+    }
+
+    /// One on which both tools work, whatever the system the tests run on.
+    #[cfg(test)]
+    pub fn all_working(helper: Helper) -> Self {
+        let tools = Tools { remove_background: None, enhance: None, needs_download: false };
+        Toolbox { tools: tools.into(), ..Self::new(helper) }
+    }
+
     pub fn set_downloaded(&self) {
         self.downloaded.store(true, Ordering::Relaxed);
     }
 
     pub fn enhance(&self, img: &Image, factor: u32) -> Result<Image, String> {
-        let out = self.through_files(img, &["enhance", "--factor", &factor.to_string()], |_: serde::de::IgnoredAny| Ok(()));
-        out.ok().filter(|out| (out.width, out.height) == (img.width * factor, img.height * factor)).ok_or_else(|| ENHANCE_FAILED.into())
+        let out = self.through_files(img, &["enhance", "--factor", &factor.to_string()], |_: serde::de::IgnoredAny| true);
+        out.ok().flatten().filter(|out| (out.width, out.height) == (img.width * factor, img.height * factor)).ok_or_else(|| ENHANCE_FAILED.into())
     }
 
-    pub fn remove_background(&self, img: &Image, keep_text: bool) -> Result<Image, String> {
+    /// `None` when there is no subject to cut out: a normal result, e.g. of a screenshot. A failure is tried once
+    /// more: macOS's text recognition has been seen to fail for a moment and work seconds later.
+    pub fn remove_background(&self, img: &Image, keep_text: bool) -> Result<Option<Image>, String> {
         #[derive(Deserialize)]
         struct Found {
             subjects: u32,
         }
         let args = if keep_text { &["remove-background", "--keep-text"][..] } else { &["remove-background"] };
-        let out = self.through_files(img, args, |found: Found| if found.subjects == 0 { Err(NO_SUBJECT.into()) } else { Ok(()) })?;
-        if (out.width, out.height) != (img.width, img.height) {
-            return Err("Remove background failed".into());
-        }
-        Ok(out)
+        let cut_out = || match self.through_files(img, args, |found: Found| found.subjects > 0) {
+            Ok(Some(out)) if (out.width, out.height) != (img.width, img.height) => Err(REMOVE_BACKGROUND_FAILED.into()),
+            answer => answer,
+        };
+        cut_out().or_else(|_| cut_out()).map_err(|_| REMOVE_BACKGROUND_FAILED.into())
     }
 
-    /// Hands `img` to a helper command as a PNG file and reads the one it writes, unless `check` refuses its answer.
-    fn through_files<T: DeserializeOwned>(&self, img: &Image, args: &[&str], check: impl FnOnce(T) -> Result<(), String>) -> Result<Image, String> {
+    /// Hands `img` to a helper command as a PNG file and reads the one it writes, if its answer says it wrote one.
+    /// The folder and its files go when this returns, however it does.
+    fn through_files<T: DeserializeOwned>(&self, img: &Image, args: &[&str], written: impl FnOnce(T) -> bool) -> Result<Option<Image>, String> {
         let folder = tempfile::tempdir().map_err(|e| e.to_string())?;
         let [input, output] = ["in.png", "out.png"].map(|name| folder.path().join(name));
         write_png(img, &input)?;
         let paths = ["--in", utf8(&input)?, "--out", utf8(&output)?];
         let answer = self.helper.ask(&[args, &paths].concat()).inspect_err(|e| eprintln!("the helper failed at {args:?}: {e}"))?;
-        check(answer)?;
-        Ok(image::open(&output).map_err(|e| e.to_string())?.into_rgba8().into())
+        if !written(answer) {
+            return Ok(None);
+        }
+        Ok(Some(image::open(&output).map_err(|e| e.to_string())?.into_rgba8().into()))
     }
 }
 
@@ -217,7 +312,7 @@ mod tests {
     use super::*;
 
     fn answering(json: &'static str) -> Helper {
-        Helper(Box::new(move |_| Ok(json.into())))
+        Helper::fake(move |_| Ok(json.into()))
     }
 
     fn tools(json: &'static str) -> (Option<String>, Option<String>) {
@@ -245,7 +340,7 @@ mod tests {
         let reason = Some("Uses Apple's on-device tools, unavailable on this OS".to_string());
         assert_eq!(Tools::without_helper(), Tools { remove_background: reason.clone(), enhance: reason, needs_download: false });
         #[cfg(not(target_os = "macos"))]
-        assert_eq!(Tools::here(&Helper(Box::new(|_| panic!("there is no helper here")))), Tools::without_helper());
+        assert_eq!(Tools::here(&Helper::fake(|_| panic!("there is no helper here"))), Tools::without_helper());
     }
 
     #[test]
@@ -259,12 +354,66 @@ mod tests {
     }
 
     #[test]
+    fn remove_background_is_tried_twice_and_never_shows_the_system_s_own_words() {
+        let failing = |times: u32| {
+            let asked = Mutex::new(0);
+            Toolbox::new(Helper::fake(move |args| {
+                let mut asked = asked.lock().unwrap();
+                *asked += 1;
+                if *asked <= times {
+                    return Ok(br#"{"error":"CRImageReaderError error 1.","code":1}"#.into());
+                }
+                std::fs::copy(args[args.len() - 3], args[args.len() - 1]).unwrap();
+                Ok(br#"{"subjects":1}"#.into())
+            }))
+        };
+        let img = Image::new(2, 1, vec![9; 8]);
+        assert_eq!(failing(1).remove_background(&img, true), Ok(Some(img.clone())));
+        assert_eq!(failing(2).remove_background(&img, true), Err("Remove background failed".into()));
+    }
+
+    #[test]
     fn download_lines_can_be_read() {
         let line = |json: &str| serde_json::from_str::<Line>(json).unwrap();
         assert_eq!(line(r#"{"progress":0.42}"#), Line::Progress { progress: 0.42 });
         assert_eq!(line(r#"{"progress":1}"#), Line::Progress { progress: 1.0 });
         assert_eq!(line(r#"{"done":true}"#), Line::Done { done: true });
         assert_eq!(line(r#"{"code":-1,"error":"offline"}"#), Line::Failed { error: "offline".into() });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_ends_the_helper_at_work_and_refuses_more_until_resumed() {
+        // A stand-in that sleeps on `remove-background`, noting the folder it was given, and answers anything else.
+        let notes = tempfile::tempdir().unwrap();
+        let note = notes.path().join("in");
+        let script = format!(r#"if [ "$1" = remove-background ]; then echo "$3" > '{}'; exec sleep 30; fi; echo '{{"subjects":0}}'"#, note.display());
+        let toolbox = Arc::new(Toolbox::new(Helper::process(move || {
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", &script, "stand-in"]);
+            Ok(command)
+        })));
+        let img = Image::new(2, 2, vec![255; 16]);
+        let (theirs, picture) = (Arc::clone(&toolbox), img.clone());
+        let started = std::time::Instant::now();
+        let at_work = std::thread::spawn(move || theirs.remove_background(&picture, false));
+        let input = loop {
+            match std::fs::read_to_string(&note) {
+                Ok(path) if path.ends_with('\n') => break std::path::PathBuf::from(path.trim()),
+                _ => std::thread::sleep(std::time::Duration::from_millis(5)),
+            }
+        };
+        assert!(input.exists());
+        toolbox.stop();
+        assert!(at_work.join().unwrap().is_err());
+        assert!(started.elapsed().as_secs() < 10);
+        assert!(!input.parent().unwrap().exists(), "the temporary files stayed");
+        // What is still waiting for the old image doesn't start at all.
+        assert!(toolbox.helper.ask::<serde_json::Value>(&["enhance"]).unwrap_err().starts_with("stopped"));
+        // `caps` is never stopped.
+        assert!(toolbox.helper.ask::<serde_json::Value>(&["caps"]).is_ok());
+        toolbox.resume();
+        assert!(toolbox.helper.ask::<serde_json::Value>(&["enhance"]).is_ok());
     }
 
     /// These run the helper itself, as `build.rs` compiled it.
@@ -274,7 +423,7 @@ mod tests {
 
         fn helper() -> Helper {
             let path = concat!(env!("CARGO_MANIFEST_DIR"), "/", env!("STICKER_HELPER"));
-            Helper(Box::new(move |args| std::process::Command::new(path).args(args).output().map(|o| o.stdout).map_err(|e| e.to_string())))
+            Helper::process(move || Ok(Command::new(path)))
         }
 
         #[test]
@@ -302,12 +451,12 @@ mod tests {
         #[test]
         fn remove_background_keeps_the_subject_and_its_colours() {
             let img = picture(400);
-            let cut = Toolbox::new(helper()).remove_background(&img, false).unwrap();
+            let cut = Toolbox::new(helper()).remove_background(&img, false).unwrap().unwrap();
             let at = |img: &Image, x: usize, y: usize| <[u8; 4]>::try_from(&img.rgba[(y * 400 + x) * 4..][..4]).unwrap();
             assert_eq!(at(&cut, 5, 5)[3], 0);
             assert_eq!(at(&cut, 200, 120), at(&img, 200, 120));
             let flat = Image::new(60, 60, [200, 200, 200, 255].repeat(3600));
-            assert_eq!(Toolbox::new(helper()).remove_background(&flat, false).unwrap_err(), NO_SUBJECT);
+            assert_eq!(Toolbox::new(helper()).remove_background(&flat, false), Ok(None));
         }
 
         #[test]

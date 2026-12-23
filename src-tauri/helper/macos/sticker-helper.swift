@@ -95,7 +95,8 @@ func removeBackground(from input: String, to output: String, keepText: Bool) -> 
 
 /// Apple's own limit for one pass.
 let maxInput = 1920
-/// Two passes: keeps the second one's input at 1024 px, clear of that limit and of the blank-output bug.
+/// Two passes: keeps the second one's input at 1024 px, clear of that limit and of the blank-output bug. The same
+/// limit is in src-tauri/src/enhance.rs, src/editor/enhance.ts, ../CONTRACT.md and spec 6.8.
 let maxInputForTwoPasses = 256
 
 @available(macOS 26.0, *)

@@ -5,7 +5,9 @@ use crate::recipe::{Enhance, EnhanceFactor, Output};
 use crate::suggestion::target;
 
 const FACTORS: [u32; 4] = [2, 4, 8, 16];
-/// 8× and 16× take two passes, and the second one's input must stay small. The helper refuses more.
+/// 8× and 16× take two passes, and the second one's input must stay small. The same limit is in
+/// `src/editor/enhance.ts`, in the helper (`maxInputForTwoPasses`, which refuses more), in helper/CONTRACT.md and
+/// in spec 6.8.
 const MAX_FOR_TWO_PASSES: u32 = 256;
 
 /// The smallest factor that brings the longest side to the target, else the biggest one; `None` when the image

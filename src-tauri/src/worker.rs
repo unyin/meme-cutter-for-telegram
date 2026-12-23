@@ -98,8 +98,8 @@ fn job<T: Send + 'static>(f: impl FnOnce(&mut Pipeline) -> Result<T, String> + S
     let tx_superseded = tx.clone();
     let job = Job {
         run: Box::new(move |p| {
-            // A decoder can panic on a corrupt file. The Pipeline is still sound afterwards: `render` caches a
-            // stage only once it has succeeded, and an import calls `load` only after everything that can fail.
+            // A decoder can panic on a corrupt file. The Pipeline is still sound afterwards: it caches a stage
+            // only once that has succeeded, and an import puts its new Pipeline in place as its last step.
             let result = catch_unwind(AssertUnwindSafe(|| f(p))).unwrap_or_else(|_| Err(PANICKED.into()));
             let _ = tx.send(result);
         }),

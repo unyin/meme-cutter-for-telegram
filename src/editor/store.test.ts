@@ -14,6 +14,7 @@ const image: OpenedImage = {
   trimBoxes: Array(6).fill({ x: 0, y: 0, width: 40, height: 40 }),
   suggestions: { sticker, packIcon },
   notes: [],
+  enhanceFailed: false,
 };
 
 beforeEach(() =>

@@ -21,11 +21,17 @@ export type Notice = { kind: "error" | "note"; text: string };
 /** 'suggestion': the Suggestion is shown, inspector hidden. 'editing': after Manual or Adjust, inspector always open. */
 export type Phase = "suggestion" | "editing";
 
+/** Work still going on, as the notice strip words it. It stands beside the notice and never replaces it (spec 7). */
+export type Progress = { preparing?: string; download?: string };
+
 /** Nudges less than this apart are one undo step (spec 8). */
 const NUDGE_PAUSE_MS = 500;
 
-/** The open image, with what the tools have left of it so far (`ImageInfo`). */
-type Opened = OpenedImage & { cuts?: Map<string, PixelRect> };
+/**
+ * The open image, with what the tools have left of it so far (`ImageInfo`), and the `toolsKey`s for which Remove
+ * background found no subject.
+ */
+type Opened = OpenedImage & { cuts: Map<string, PixelRect>; noSubject: Set<string> };
 
 type EditorState = {
   image: Opened | null;
@@ -46,8 +52,16 @@ type EditorState = {
   /** The Recipe of this image last written to a file; `null` before the first save. */
   saved: Recipe | null;
   notice: Notice | null;
-  /** True while an image is being loaded or a tool runs; the UI is inert, so no edit can be made and then lost. */
+  /**
+   * What a tool run came to that the Recipe can't tell: a tool failed, or turning Remove background on was refused.
+   * The next committed change, undo, redo, tool run or image takes it away.
+   */
+  toolNotice: Notice | null;
+  progress: Progress;
+  /** True while an image is being loaded. */
   loading: boolean;
+  /** The tool run under way, by number; `null` when none is. */
+  run: number | null;
   /** Which Mac tools work here; `null` until the app has asked. */
   tools: Tools | null;
   /** The Keep text checkbox. Not an edit: Remove background takes its value when it is turned on (spec 6.7). */
@@ -95,7 +109,13 @@ type EditorState = {
   closeSave: () => void;
   markSaved: (recipe: Recipe) => void;
   setNotice: (notice: Notice | null) => void;
+  /** Takes the notes away; errors stay until something else happens. */
+  dismissNotes: () => void;
+  /** Changes only the texts given. */
+  setProgress: (progress: Progress) => void;
   setLoading: (loading: boolean) => void;
+  /** Drops the tool run under way, whose image is being replaced: whatever it still does is ignored. */
+  abandonRun: () => void;
   setView: (change: (view: View) => View) => void;
   zoomToFit: () => void;
   /**
@@ -111,6 +131,34 @@ type EditorState = {
 
 /** No Crop tool on screen, and nothing of it left over. */
 const NO_CROP = { cropBox: null, appliedBox: null, cropDrag: false };
+
+/**
+ * While an image loads or a tool runs, the UI is inert and no change starts, so no edit can be made and then
+ * lost. An import is still taken during a tool run (spec 4.1).
+ */
+export const isBusy = (s: Pick<EditorState, "loading" | "run">) => s.loading || s.run !== null;
+
+const NO_SUBJECT_NOTE: Notice = { kind: "note", text: NO_SUBJECT };
+
+/** `next`, said after `before` if there is one: a change can meet both, and is an error if either is. */
+const followedBy = (before: Notice | null, next: Notice): Notice =>
+  before ? { kind: before.kind === "error" ? "error" : next.kind, text: `${before.text} · ${next.text}` } : next;
+
+/**
+ * The notice strip's one line (spec 7): the notice, what the last tool run came to, that there is no subject, then
+ * the work still going on. 'No subject found' under an uncut image is worked out from the committed Recipe, so
+ * nothing ever has to take it back.
+ */
+export function noticeLine({ notice, toolNotice, progress, image, recipe }: Pick<EditorState, "notice" | "toolNotice" | "progress" | "image" | "recipe">) {
+  const uncut = image && recipe?.removeBackground && image.noSubject.has(toolsKey(image, recipe));
+  const said = [notice, toolNotice, uncut ? NO_SUBJECT_NOTE : null].filter((n) => n !== null);
+  return {
+    text: [...said.map((n) => n.text), progress.preparing, progress.download].filter(Boolean).join(" · "),
+    kind: said.some((n) => n.kind === "error") ? "error" : "note",
+    /** Whether there is a note the user can take away. */
+    dismissable: notice?.kind === "note" || toolNotice?.kind === "note",
+  };
+}
 
 /** By value. Every change spreads the old Recipe, so the key order, and with it the JSON, stays the same. */
 const same = (a: Recipe | null, b: Recipe | null) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -145,6 +193,7 @@ export const useEditor = create<EditorState>()(
   temporal(
     (set, get) => {
       let nudgeTimer: ReturnType<typeof setTimeout> | undefined;
+      let runs = 0;
       const history = () => useEditor.temporal.getState();
 
       /** Everything that touches the Recipe calls this first, so only nudges ever merge. */
@@ -153,10 +202,11 @@ export const useEditor = create<EditorState>()(
         history().resume();
       };
 
-      const settle = (recipe: Recipe, phase: Phase) => {
+      const settle = (recipe: Recipe, phase: Phase, toolNotice: Notice | null = null) => {
         endNudges();
         set((s) => ({
           draft: null,
+          toolNotice,
           phase,
           lock: lockedSide(recipe.canvas, s.lock),
           ...(same(recipe, s.recipe) ? {} : { recipe }),
@@ -164,48 +214,67 @@ export const useEditor = create<EditorState>()(
       };
 
       /**
+       * Settles on `next`, whose tools have run, with the `failure` met on the way. Without a subject Remove
+       * background stays on over an uncut image, but turning it on changes nothing (spec 6.7).
+       */
+      const land = (image: Opened, before: Recipe, next: Recipe, phase: Phase, after?: () => void, failure: Notice | null = null) => {
+        if (next.removeBackground && !before.removeBackground && image.noSubject.has(toolsKey(image, next))) {
+          return set({ toolNotice: followedBy(failure, NO_SUBJECT_NOTE) });
+        }
+        settle(next, phase, failure);
+        after?.();
+      };
+
+      /**
        * Settles on what `make` gives, once the tools it needs have run. `make` is asked again afterwards, because
        * only then is the content's size known. A tool that was off and fails changes nothing; one that was on is
-       * dropped, with the rest of the change kept.
+       * dropped, with the rest of the change kept. A `failure` goes along until it is set with the Recipe it is about.
        */
-      const arrive = (make: () => Recipe, phase: Phase, after?: () => void): void | Promise<void> => {
-        const { image, recipe: before } = get();
+      const arrive = (make: () => Recipe, phase: Phase, after?: () => void, failure: Notice | null = null): void | Promise<void> => {
+        const { image, recipe: before, setProgress } = get();
         if (!image || !before) return;
         const next = make();
         const key = toolsKey(image, next);
-        const cuts = (image.cuts ??= new Map());
-        if (cuts.has(key) || (!next.removeBackground && timesLarger(image, next) === 1)) {
-          settle(next, phase);
-          return after?.();
-        }
+        if (image.cuts.has(key) || (!next.removeBackground && timesLarger(image, next) === 1)) return land(image, before, next, phase, after, failure);
         endNudges();
-        set({ loading: true });
-        return runTools(image.id, next)
+        const run = ++runs;
+        set({ run, toolNotice: null });
+        /** False once the run is abandoned, or has been followed by another: it must leave no trace then. */
+        const current = () => get().run === run;
+        const withoutEnhance = () => {
+          const made = make();
+          return fitted(image, { ...made, enhance: { ...made.enhance, on: false } });
+        };
+        return runTools(image.id, next, (preparing) => current() && setProgress({ preparing }))
           .then(
-            (box) => {
-              cuts.set(key, box);
-              return arrive(make, phase, after);
+            (answer) => {
+              if (!current()) return;
+              if (answer.kind === "enhanceFailed") {
+                const failed = followedBy(failure, { kind: "error", text: ENHANCE_FAILED });
+                return before.enhance.on ? arrive(withoutEnhance, phase, after, failed) : set({ toolNotice: failed });
+              }
+              image.cuts.set(key, answer.trimBox);
+              if (!answer.subjectFound) image.noSubject.add(key);
+              return arrive(make, phase, after, failure);
             },
             (e) => {
-              get().setNotice({ kind: e === NO_SUBJECT ? "note" : "error", text: String(e) });
-              if (e === ENHANCE_FAILED) {
-                if (!before.enhance.on) return;
-                return arrive(() => {
-                  const made = make();
-                  return fitted(image, { ...made, enhance: { ...made.enhance, on: false } });
-                }, phase, after);
-              }
-              if (before.removeBackground && next.removeBackground) return arrive(() => withRemoveBackground(image, make(), null), phase, after);
+              if (!current()) return;
+              const failed = followedBy(failure, { kind: "error", text: String(e) });
+              if (!before.removeBackground || !next.removeBackground) return set({ toolNotice: failed });
+              return arrive(() => withRemoveBackground(image, make(), null), phase, after, failed);
             },
           )
-          .finally(() => set({ loading: false, draft: null }));
+          .finally(() => {
+            if (current()) set({ run: null, draft: null });
+          });
       };
 
       const step = (direction: "undo" | "redo") => {
+        if (isBusy(get())) return;
         // With the Crop tool open, Undo only closes it.
         if (get().cropBox) return set(NO_CROP);
         endNudges();
-        set({ draft: null, appliedBox: null });
+        set({ draft: null, appliedBox: null, toolNotice: null });
         history()[direction]();
       };
 
@@ -219,7 +288,10 @@ export const useEditor = create<EditorState>()(
         saveOpen: false,
         saved: null,
         notice: null,
+        toolNotice: null,
+        progress: {},
         loading: false,
+        run: null,
         view: null,
         viewport: { width: 0, height: 0 },
         // The same as `Settings::default()` in src-tauri/src/settings.rs, until the saved ones arrive.
@@ -228,28 +300,30 @@ export const useEditor = create<EditorState>()(
         keepText: true,
         openImage: (opened) => {
           endNudges();
+          get().abandonRun();
           const { sticker: recipe, packIcon } = opened.suggestions;
-          const image: Opened = { ...opened, cuts: new Map() };
+          const image: Opened = { ...opened, cuts: new Map(), noSubject: new Set() };
           // Rust has tried out their Enhance. Nothing is cut out in them, so the box is never looked at.
-          for (const r of [recipe, packIcon]) image.cuts!.set(toolsKey(image, r), contentRect(image, r));
-          set({ image, recipe, draft: null, phase: "suggestion", lock: lockedSide(recipe.canvas, "width"), saveOpen: false, saved: null, ...NO_CROP });
+          for (const r of [recipe, packIcon]) image.cuts.set(toolsKey(image, r), contentRect(image, r));
+          const toolNotice: Notice | null = opened.enhanceFailed ? { kind: "error", text: ENHANCE_FAILED } : null;
+          set({ image, recipe, toolNotice, draft: null, phase: "suggestion", lock: lockedSide(recipe.canvas, "width"), saveOpen: false, saved: null, ...NO_CROP });
           history().clear();
         },
         commit: (change) => {
           const { image, recipe } = get();
-          if (image && recipe) return arrive(() => withEnhanceSettled(image, recipe, change(recipe, image)), "editing");
+          if (image && recipe && !isBusy(get())) return arrive(() => withEnhanceSettled(image, recipe, change(recipe, image)), "editing");
         },
-        preview: (change) => set((s) => (s.image && s.recipe ? { draft: change(s.recipe, s.image) } : {})),
+        preview: (change) => set((s) => (s.image && s.recipe && !isBusy(s) ? { draft: change(s.recipe, s.image) } : {})),
         commitDraft: () => {
           const { draft } = get();
-          if (draft) settle(draft, "editing");
+          if (draft && !isBusy(get())) settle(draft, "editing");
         },
         nudge: (dx, dy) => {
           const { recipe, draft } = get();
-          if (!recipe || draft) return;
+          if (!recipe || draft || isBusy(get())) return;
           clearTimeout(nudgeTimer);
           // The first nudge records a step as usual; the ones after it change the same step.
-          set({ recipe: move(recipe, dx, dy) });
+          set({ recipe: move(recipe, dx, dy), toolNotice: null });
           history().pause();
           nudgeTimer = setTimeout(() => history().resume(), NUDGE_PAUSE_MS);
         },
@@ -257,47 +331,52 @@ export const useEditor = create<EditorState>()(
         redo: () => step("redo"),
         adjust: () => {
           const { image, recipe } = get();
-          if (image && recipe) settle(image.suggestions[recipe.output], "editing");
+          if (image && recipe && !isBusy(get())) settle(image.suggestions[recipe.output], "editing");
         },
         manual: () => {
           const { image, recipe } = get();
-          if (image && recipe) settle(untouched(image, recipe), "editing");
+          if (image && recipe && !isBusy(get())) settle(untouched(image, recipe), "editing");
         },
         revertToSuggestion: () => {
           const { image, recipe } = get();
-          if (image && recipe) settle(image.suggestions[recipe.output], "suggestion");
+          if (image && recipe && !isBusy(get())) settle(image.suggestions[recipe.output], "suggestion");
         },
         setOutput: (output) => {
           const s = get();
-          if (!s.image || !s.recipe || s.recipe.output === output) return;
+          if (!s.image || !s.recipe || s.recipe.output === output || isBusy(s)) return;
           const { image, recipe, phase } = s;
           if (!hasEdits(s)) return settle(image.suggestions[output], phase);
           void arrive(() => withEnhanceSettled(image, recipe, withOutput(image, recipe, output)), phase);
         },
         lockSide: (lock) => {
+          if (isBusy(get())) return;
           const { image, recipe } = get();
           if (image && recipe) settle(withCanvasSide(image, recipe, lock, STICKER_SIDE), "editing");
           set({ lock });
         },
-        openCrop: () => set((s) => (s.image && s.recipe ? { ...NO_CROP, cropBox: drawnRect(s.image, s.recipe) } : {})),
+        openCrop: () => set((s) => (s.image && s.recipe && !isBusy(s) ? { ...NO_CROP, cropBox: drawnRect(s.image, s.recipe) } : {})),
         setCropBox: (cropBox) => set((s) => (s.cropBox ? { cropBox } : {})),
         setCropDrag: (dragging) => set((s) => ({ cropDrag: dragging && s.cropBox !== null })),
         applyCrop: () => {
           const { image, recipe, cropBox } = get();
-          if (!image || !recipe || !cropBox) return;
+          if (!image || !recipe || !cropBox || isBusy(get())) return;
           // The box still around everything means there is nothing to crop.
           const everything = JSON.stringify(cropBox) === JSON.stringify(drawnRect(image, recipe));
-          // The Recipe first: with the applied box up before it, the old pixels would count as the new ones.
           if (everything) return set(NO_CROP);
+          // The Recipe first: with the applied box up before it, the old pixels would count as the new ones.
           void arrive(() => withEnhanceSettled(image, recipe, cropped(image, recipe, cropBox)), "editing", () => set({ ...NO_CROP, appliedBox: cropBox }));
         },
         cancelCrop: () => set(NO_CROP),
         endApply: () => set({ appliedBox: null }),
-        openSave: () => set((s) => (s.recipe && !s.draft && !s.cropBox && !s.loading ? { saveOpen: true } : {})),
+        openSave: () => set((s) => (s.recipe && !s.draft && !s.cropBox && !isBusy(s) ? { saveOpen: true } : {})),
         closeSave: () => set({ saveOpen: false }),
         markSaved: (saved) => set({ saved }),
         setNotice: (notice) => set({ notice }),
+        dismissNotes: () =>
+          set((s) => ({ ...(s.notice?.kind === "note" && { notice: null }), ...(s.toolNotice?.kind === "note" && { toolNotice: null }) })),
+        setProgress: (progress) => set((s) => ({ progress: { ...s.progress, ...progress } })),
         setLoading: (loading) => set({ loading }),
+        abandonRun: () => set((s) => ({ run: null, progress: { ...s.progress, preparing: undefined } })),
         setView: (change) =>
           set((s) => {
             const view = currentView(s);

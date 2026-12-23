@@ -67,6 +67,7 @@ The Suggestion is computed in Rust and returned as a Recipe. It is **not** re-ru
 - A drag that carries no file (often one from a browser or a chat) gets a note (section 7). [TKT-23, user]
 - The editor takes no input while an image loads, so an edit made meanwhile can't be lost. [TKT-23]
 - Any way in that would replace unsaved edits asks **'Discard changes?'** first (tauri-plugin-dialog).
+- A tool that is running counts as an unsaved edit: an import is taken while it runs (the first text recognition takes half a minute or more) and asks at once. **Cancel** lets the tool finish and its change is made. **Discard** drops the run: nothing it does later shows, and its helper process is stopped, so the new image doesn't wait for it. While an image loads, another import is ignored. [TKT-41, user]
 
 ### 4.2 Decoding [TKT-10, TKT-11]
 
@@ -135,7 +136,7 @@ Sections, top to bottom:
 3. **Size** — slider, Scale % box, drawn Height and Width boxes (both always shown, each editable, keeps proportions), **Fit**, **Fill**, each with its icon (a frame partly filled, a frame filled). [TKT-54, user]
 4. **Enhance** — row 1: 'Enhance' with a toggle switch. Row 2: four fixed-size segmented buttons **2× 4× 8× 16×**; the suggested factor is preselected and marked with a small dot; unavailable factors are greyed with the reason as a tooltip. Present with the same height on every OS (section 6.8). [TKT-12]
 5. **Position** — X, Y, **Center**, Overhang readout clockwise `T R B L` in px (amber when above 0).
-6. **Tools** — Trim; Remove background + **Keep text** checkbox + **Edge** slider; **Crop…** / **Reset** (the crop) and four fixed-size icon buttons Rotate left, Rotate right, Flip horizontal, Flip vertical, all on one row; the size of the open crop box stands beside the section's title. [TKT-41, user]
+6. **Tools** — **Trim transparency** with its note beside it (6.5); Remove background + **Keep text** checkbox + **Edge** slider; **Crop…** / **Reset** (the crop) and four fixed-size icon buttons Rotate left, Rotate right, Flip horizontal, Flip vertical, all on one row; the size of the open crop box stands beside the section's title. [TKT-41, user]
 
 Number boxes commit on Enter and clamp to their range, and re-sync after every Enter (typing 600 into a 512 side snaps back to 512). [TKT-9 CMT-22]
 
@@ -157,7 +158,7 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 - Scale is a percentage of the image's own pixel size (after Enhance, of the enhanced image); **range 1–100%**, the same for every image, so that every image fits a Pack Icon. Stored exactly, shown with 2 decimals, can be typed. [TKT-29, user; TKT-12 had 10–100%, TKT-1 10–1000%]
 - **No plain enlarging**: content is never drawn larger than its own pixels. The only way to enlarge is Enhance (6.8). Where Enhance is unavailable (Windows, Linux, macOS before 26), a small image stays at its own size inside the Canvas, with transparent space around it. That is still a valid Sticker. Windows and Linux developers can add their own upscaler through the helper contract (section 14).
 - The drawn width and height are whole pixels.
-- **Fit**: largest size up to 100% with nothing hanging off the Canvas. **Fill**: covers the Canvas with overflow hanging off, but never past 100%, so a small image may not cover it.
+- **Fit**: of the two Scales that exactly cover a Canvas side, the larger if nothing hangs off at it (drawn sizes are whole pixels), else the smaller, never past 100% [TKT-41]. The proportions decide: 1000×200 on a 512×100 Canvas is 500×100 [TKT-41, user]. **Fill**: covers the Canvas with overflow hanging off, but never past 100%, so a small image may not cover it.
 - Whenever only the Scale changes (slider, typed sizes, Fit, Fill, Undo), Konva stretches the last bitmap at once, so the image changes in the same frame as the controls. Rust's resized bitmap then replaces it at the same size and position (no jump); while the slider is dragged, that waits for the release. [TKT-56, user]
 
 ### 6.3 Position and Snap [TKT-1, TKT-9]
@@ -182,6 +183,7 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 
 - Removes fully transparent rows and columns at the edges only.
 - When there is nothing to trim, the UI says so (the button explains instead of doing nothing silently).
+- The button is labelled **Trim transparency**. Beside it stands nothing while it can be used, else 'Nothing to trim' or 'Off while cropped'. With Remove background on, there is nothing to trim once its result is known to fill the whole image and the Source Image has no transparent edges. [TKT-41, user]
 
 ### 6.6 Orientation [TKT-10]
 
@@ -194,10 +196,11 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 ### 6.7 Remove background (macOS 14+) [TKT-4, TKT-8]
 
 - Apple Vision subject lifting through the helper (section 14). All subjects found are kept.
+- **No subject**: turning Remove background on then changes nothing, and the note says why. Once it is on, a change (frame, Crop, turn, …) whose result has no subject keeps it on: that image is shown uncut, with the note, and a later one with a subject is cut again. Each frame is cut to its own box, so while it is on, changing the frame moves the Placement to keep the visible pixels still (4.4). [TKT-41]
 - **Keep text** checkbox, checked by default: Vision text-line boxes (accurate recogniser) are added to the subject mask, so captions survive, each line with its own background as a box.
   - Toggling the checkbox runs nothing and is not an undo step.
   - Each Remove background step records the Keep text value it ran with (a field in the Recipe). Re-runs caused by a Crop change use the recorded value, not the checkbox.
-- Notices: 'No subject found' (a normal result, e.g. screenshot memes); 'Preparing text recognition (first time only)' (the first run took 30–53 s; an update of the helper at the same path stayed fast, 0.4 s [TKT-42]).
+- Notices: 'No subject found' (a normal result, e.g. screenshot memes); 'Preparing text recognition (first time only)', shown once a run takes 3 s, longer than any warm one (the first run took 30–53 s; an update of the helper at the same path stayed fast, 0.4 s [TKT-42]).
 - About 0.15 s per run once warm.
 - **Edge** slider, 0–3 px, default 0 [TKT-12]: shrinks the cut-out edge by N px and softens it over the same width, to remove halos. Done in Rust on the alpha channel (imageproc erode and blur) right after Remove background, so moving it never re-runs the helper. A Recipe field of the Remove background step; one undo step on release. Fixed size; disabled while Remove background is off.
 
@@ -232,7 +235,7 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 
 ## 7. Notices (all in the notice strip)
 
-Several at once share the line, joined with ' · '.
+Several at once share the line, joined with ' · ', in this order: the notice, what the last tool run came to, 'No subject found', work still going on (preparing text recognition, the model download). The line is red when any part is an error. × takes the notes away. What a tool run came to (a failure, a refused turn-on) goes with the next change, Undo, Redo, tool run or image; 'No subject found' under an uncut image has no × and shows exactly while that image is on screen. [TKT-41]
 
 | Text | Kind | Source |
 |---|---|---|
@@ -245,10 +248,11 @@ Several at once share the line, joined with ' · '.
 | 'Long animation: only the first N frames were loaded.' | note | import, over 1 GB of frames |
 | '<name> looks cut short: only N frames could be read.' | note | import, animation that breaks part-way or lacks its end marker |
 | decode error / too large (over 5120 px) | error | import |
-| 'No subject found' | note | Remove background |
+| 'No subject found' | note | Remove background: while it is on over an image without a subject, and when turning it on is refused |
+| 'Remove background failed' | error | Remove background, after a second try: macOS's text recognition can fail for a moment [TKT-41] |
 | 'Preparing text recognition (first time only)' | note | first Remove background |
 | 'Saved <name>.webp (N KB)' | note | Save |
-| 'Enhance failed' | error | Enhance |
+| 'Enhance failed' | error | Enhance, also when it fails for an import's Suggestion |
 | 'Already large enough' | amber text beside the Enhance switch [TKT-41, user] | Enhance section |
 | '8× needs an image 256 px or smaller' | tooltip | Enhance section |
 | model download progress / failure | note / error | first Enhance |
@@ -349,6 +353,7 @@ decode → EXIF → sRGB → pick frame → Orientation → Crop, or else Trim �
 - Why one worker: tools sit before resize in the pipeline, so a second render worker would either wait anyway or show un-enhanced pixels and then re-render (a visible double change).
 - The Save dialog's two encodes run in parallel: the worker makes the pixels, then each format is encoded on a thread of its own, so the worker stays free. [TKT-36]
 - The Enhance model download runs as its own helper process with streamed progress, never on the worker.
+- Opening another image stops the helper process the worker is waiting for, and no other starts until the worker gets to the import. So a tool on the old image never holds the new one up. `caps` and the download are never stopped. [TKT-41, user]
 
 ## 14. macOS helper and the helper contract [TKT-4, TKT-8, TKT-11]
 
@@ -368,6 +373,7 @@ decode → EXIF → sRGB → pick frame → Orientation → Crop, or else Trim �
   - `remove-background --in --out [--keep-text]` → mask applied, alpha kept; 'no subject found' is a normal JSON result, not an error.
   - `enhance --in --out --factor 2|4|8|16` → built from 4× passes as in section 6.8, with the transparency fix and the blank-output check; rejects input over 1920 px, or a factor its input is too large for, with a clear error.
   - `enhance-download` → spawned (not `output()`); streams JSON Lines `{"progress":0.42}` about every 250 ms, then `{"done":true}`; on failure `{"error":"…","code":N}` and a non-zero exit.
+- The app kills a command at work when another image is opened (13.5).
 - Another OS adds a helper by implementing this contract and listing it in that OS's Tauri config.
 
 ## 15. Libraries
@@ -398,7 +404,6 @@ Standing rule: existing libraries first. Each piece below exists because no main
 | Frame switching that keeps edits | ~25 | App-specific | TKT-10 |
 | Swift helper (Vision, VideoToolbox, Core Image glue, incl. transparency divide, text boxes, blank check, download) | ~135–235 | Existing wrappers (bgbgone, apple-vision) lack Enhance or need macOS 26 | TKT-4, TKT-8 |
 | Drawn symbols in `icons.ts` (Fit, Fill, side width/height, actual size), on Lucide's `createLucideIcon` | ~35 | Lucide has none of them, and the user preferred the drawn lock-button symbol to Tabler's | TKT-54, TKT-55 |
-
 | View zoom and pan (range, shortcuts, readout, Manual mode, wheel-number guess) | ~70 | Konva gives stage scale and position; the rules are app-specific | TKT-12 |
 | macOS scroll-phase monitor and forwarding | ~60 | No crate or JS library tells a wheel mouse from a trackpad; WebKit hides the phase. objc2-app-kit gives the bindings | TKT-12 |
 | Enhance factors: suggested factor, enable rules, sticky pick, auto-off on Crop, Enhance + Fit | ~35 | App-specific | TKT-12 |
@@ -406,6 +411,10 @@ Standing rule: existing libraries first. Each piece below exists because no main
 | Settings in the View menu | ~20 | tauri-plugin-store stores them; this is the menu wiring | TKT-12 |
 | Writing the file: original image and existing files protected, name checked | ~35 | same-file (library) tells whether two paths are one file, tempfile (library) replaces a file by writing beside it and renaming; this is the order of the checks | TKT-36 |
 | Holding the dialog's two encoded files, so that what is shown is what is written | ~40 | App-specific | TKT-36 |
+| Running a tool before its change is committed, with the cache of results and dropping a discarded run (`store.ts`, `geometry.ts`) | ~65 | App-specific: ties zustand and zundo's history to the helper's answers | TKT-41 |
+| Helper process and temp-file glue, stopping it included (`tools.rs`) | ~200 | tauri-plugin-shell finds the sidecar and tempfile (library) makes the folder; this is the contract's app end. The plugin's own `output()` can't be stopped | TKT-41 |
+| Swift build step (`build.rs`) | ~35 | Tauri bundles a sidecar but builds none; this runs `swiftc` and `lipo` | TKT-41 |
+| Late slider (`Inspector.tsx`) | ~10 | Base UI's slider gives the two events; this holds the thumb's value until the tool has run | TKT-41 |
 | Rule-check tests (Suggestion → encode → decode → check) | tests | No crate knows Telegram's rules | TKT-12 |
 
 ## 17. Testing

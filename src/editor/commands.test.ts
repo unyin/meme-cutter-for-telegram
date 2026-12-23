@@ -1,7 +1,7 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import { recipe } from "./recipe.fixture";
 
-mock.module("@tauri-apps/api/core", () => ({ invoke: async () => null }));
+mock.module("@tauri-apps/api/core", () => ({ Channel: class {}, invoke: async () => null }));
 mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 mock.module("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({}) }));
 mock.module("@tauri-apps/plugin-dialog", () => ({ open: async () => null, confirm: async () => false }));
@@ -11,7 +11,7 @@ const { openWithDialog } = await import("./import");
 const { labelWheel, zooms } = await import("./scroll");
 const { useEditor } = await import("./store");
 
-const image = { id: 1, fileName: "a.png", width: 40, height: 20, trimBoxes: [{ x: 0, y: 0, width: 40, height: 20 }], suggestions: { sticker: recipe, packIcon: recipe }, notes: [] };
+const image = { id: 1, fileName: "a.png", width: 40, height: 20, trimBoxes: [{ x: 0, y: 0, width: 40, height: 20 }], suggestions: { sticker: recipe, packIcon: recipe }, notes: [], enhanceFailed: false };
 
 const now = () => useEditor.getState();
 /** Whether the key was kept from macOS (`preventDefault`). */

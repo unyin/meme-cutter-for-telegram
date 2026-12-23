@@ -9,6 +9,7 @@ Remove background and Enhance are done by a small command line program, the **he
 - The answer is **one JSON object on one line of stdout**. Only `enhance-download` writes several.
 - Stderr is ignored, so log there.
 - A failure is `{"error":"<text for the user>","code":<number>}` and a non-zero exit code.
+- The app may kill a command at work, when another image is opened. So a command is one process, with no children that keep stdout open, and writes nothing that has to be cleaned up but its `--out` file.
 - Unknown fields are ignored, so a helper may add its own.
 
 ## `caps`

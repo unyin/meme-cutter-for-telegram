@@ -2,6 +2,7 @@
 // Every element that updates has a fixed size; only its contents change.
 import { Redo2, Undo2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useStore } from "zustand";
+import { useShallow } from "zustand/react/shallow";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
@@ -9,7 +10,7 @@ import type { Output } from "@/bindings/Output";
 import { save, zoomActual, zoomStep } from "./commands";
 import { IconButton } from "./IconButton";
 import { ZoomActualIcon } from "./icons";
-import { currentView, useEditor } from "./store";
+import { currentView, noticeLine, useEditor } from "./store";
 import { MAX_ZOOM, MIN_ZOOM } from "./view";
 
 export function Toolbar() {
@@ -73,19 +74,17 @@ export function Toolbar() {
 
 /** One line, fixed height, always present, blank when idle (spec 5.3). */
 function NoticeStrip() {
-  const notice = useEditor((s) => s.notice);
-  const setNotice = useEditor((s) => s.setNotice);
+  const { text, kind, dismissable } = useEditor(useShallow(noticeLine));
+  const { dismissNotes } = useEditor.getState();
   return (
     <div className="flex h-8 min-w-0 flex-1 items-center gap-2 text-sm" role="status">
-      {notice && (
-        <>
-          <span title={notice.text} className={cn("truncate", notice.kind === "error" ? "text-destructive" : "text-muted-foreground")}>{notice.text}</span>
-          {notice.kind === "note" && (
-            <IconButton variant="ghost" size="icon-xs" label="Dismiss" onClick={() => setNotice(null)}>
-              <X />
-            </IconButton>
-          )}
-        </>
+      {text && (
+        <span title={text} className={cn("truncate tabular-nums", kind === "error" ? "text-destructive" : "text-muted-foreground")}>{text}</span>
+      )}
+      {dismissable && (
+        <IconButton variant="ghost" size="icon-xs" label="Dismiss" onClick={dismissNotes}>
+          <X />
+        </IconButton>
       )}
     </div>
   );

@@ -13,7 +13,7 @@ mod tools;
 mod worker;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, Response};
@@ -26,7 +26,7 @@ use pipeline::{Pipeline, Source};
 use recipe::{Output, PixelRect, Recipe};
 use save::{EncodedFile, Files, SaveResult, Wanted};
 use settings::Settings;
-use tools::{Helper, Toolbox, Tools};
+use tools::{Helper, Toolbox, Tools, ToolsAnswer};
 use worker::Worker;
 
 /// Shown as the file name of a pasted image, and its default save name (spec 4.1).
@@ -45,12 +45,14 @@ pub struct OpenedImage {
     pub file_name: String,
     pub width: u32,
     pub height: u32,
-    /// What Trim keeps of each frame, before Orientation. The webview does its geometry with these, so it
-    /// never waits for a render to know the content's size. One entry per frame.
+    /// What Trim keeps of each frame, before Orientation. The webview does its geometry with these, so it never
+    /// waits for a render to know the content's size; only a tool makes it wait (`run_tools`). One entry per frame.
     pub trim_boxes: Vec<PixelRect>,
     pub suggestions: Suggestions,
     /// Neutral notes for the notice strip.
     pub notes: Vec<String>,
+    /// A Suggestion should have had Enhance, but it failed: an error for the notice strip (spec 7).
+    pub enhance_failed: bool,
 }
 
 /// The Suggestion for each output, so the toolbar switch needs no round trip.
@@ -70,30 +72,32 @@ async fn open(
     read: impl FnOnce(&str) -> Result<Vec<u8>, String> + Send + 'static,
 ) -> Result<OpenedImage, String> {
     let shown_name = name.clone();
+    // A tool still at work on the open image would hold the worker, and with it this import.
+    toolbox.stop();
     let rx = worker.request_kept(move |pipeline| {
-        let mut imported = import::decode(&name, extension.as_deref(), &read(&name)?)?;
+        toolbox.resume();
+        let imported = import::decode(&name, extension.as_deref(), &read(&name)?)?;
         let (width, height) = (imported.frames[0].width, imported.frames[0].height);
         let trim_boxes: Vec<PixelRect> = imported.frames.iter().map(pipeline::trim_box).collect();
         let content = trim_boxes[0];
-        let id = pipeline.load(Source { frames: imported.frames });
+        let mut next = pipeline.for_next(Source { frames: imported.frames });
         // Enhance is tried out here, so that a Suggestion never holds one that fails. The Sticker comes last: it
         // is shown first, and the pipeline keeps the result.
-        let mut suggest = |output| {
-            let suggest = |can_enhance| suggestion::suggest(content.width, content.height, output, can_enhance);
-            let recipe = suggest(toolbox.can_enhance());
-            match pipeline.trim_box_after_tools(&recipe) {
-                Err(e) if recipe.enhance.on => {
-                    if !imported.notes.contains(&e) {
-                        imported.notes.push(e);
-                    }
-                    suggest(false)
-                }
-                _ => recipe,
+        let mut enhance_failed = false;
+        let mut suggestion_for = |output| {
+            let with_enhance = |can_enhance| suggestion::suggest(content.width, content.height, output, can_enhance);
+            let recipe = with_enhance(toolbox.can_enhance());
+            if !matches!(next.run_tools(&recipe), Ok(ToolsAnswer::EnhanceFailed)) {
+                return recipe;
             }
+            enhance_failed = true;
+            with_enhance(false)
         };
-        let pack_icon = suggest(Output::PackIcon);
-        let suggestions = Suggestions { sticker: suggest(Output::Sticker), pack_icon };
-        Ok(OpenedImage { id, file_name: name, width, height, trim_boxes, suggestions, notes: imported.notes })
+        let pack_icon = suggestion_for(Output::PackIcon);
+        let suggestions = Suggestions { sticker: suggestion_for(Output::Sticker), pack_icon };
+        let id = next.image_id();
+        *pipeline = next;
+        Ok(OpenedImage { id, file_name: name, width, height, trim_boxes, suggestions, notes: imported.notes, enhance_failed })
     });
     worker::answer(rx).await.map_err(|e| if e == worker::PANICKED { format!("Can't open {shown_name}: the file is damaged.") } else { e })
 }
@@ -140,17 +144,20 @@ async fn render(worker: State<'_, Worker>, image_id: u32, recipe: Recipe) -> Res
     Ok(Response::new(bytes))
 }
 
-/// Runs Enhance and Remove background for a Recipe that is about to be committed. Gives what Trim keeps of the
-/// result, in its pixels; a tool that fails, or finds no subject, is the error.
+/// Runs Enhance and Remove background for a Recipe that is about to be committed.
 #[tauri::command]
-async fn run_tools(worker: State<'_, Worker>, image_id: u32, recipe: Recipe) -> Result<PixelRect, String> {
-    let rx = worker.request_kept(move |pipeline| {
+async fn run_tools(worker: State<'_, Worker>, image_id: u32, recipe: Recipe) -> Result<ToolsAnswer, String> {
+    worker::answer(request_tools(&worker, image_id, recipe)).await
+}
+
+/// A run that reaches the worker after another image has been opened answers `SUPERSEDED` and leaves it alone.
+fn request_tools(worker: &Worker, image_id: u32, recipe: Recipe) -> mpsc::Receiver<Result<ToolsAnswer, String>> {
+    worker.request_kept(move |pipeline| {
         if pipeline.image_id() != image_id {
             return Err(worker::SUPERSEDED.into());
         }
-        pipeline.trim_box_after_tools(&recipe)
-    });
-    worker::answer(rx).await
+        pipeline.run_tools(&recipe)
+    })
 }
 
 /// One of the Save dialog's two files. The pixels come from the worker; the encoding runs beside it, so that
@@ -259,8 +266,11 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use crate::import::tests::{webp, webp_that_panics};
+    use crate::recipe::RemoveBackground;
 
     #[test]
     fn a_decoder_panic_is_an_import_error_and_keeps_the_open_image() {
@@ -271,5 +281,111 @@ mod tests {
         assert_eq!(import("bad.webp", webp_that_panics()).err().unwrap(), "Can't open bad.webp: the file is damaged.");
         let still_open = worker.request_kept(|p| Ok(p.image_id())).recv().unwrap();
         assert_eq!(still_open, Ok(first.id));
+    }
+
+    fn import(worker: &Worker, toolbox: &Arc<Toolbox>, bytes: Vec<u8>) -> Result<OpenedImage, String> {
+        tauri::async_runtime::block_on(open(worker, Arc::clone(toolbox), "a.png".into(), None, move |_| Ok(bytes)))
+    }
+
+    #[test]
+    fn an_enhance_that_fails_in_an_import_is_reported_apart_from_the_notes_and_a_panic_keeps_the_open_image() {
+        let with = |toolbox: Toolbox| {
+            let toolbox = Arc::new(toolbox);
+            (Worker::spawn(Pipeline::new(Arc::clone(&toolbox))), toolbox)
+        };
+        let (worker, toolbox) = with(Toolbox::all_working(Helper::fake(|_| Err("no".into()))));
+        let opened = import(&worker, &toolbox, webp(2)).unwrap();
+        assert!(opened.enhance_failed && opened.notes.is_empty());
+        assert!(!opened.suggestions.sticker.enhance.on && !opened.suggestions.pack_icon.enhance.on);
+
+        // Without Enhance there is nothing to fail.
+        let (worker, toolbox) = with(Toolbox::new(Helper::none()));
+        assert!(!import(&worker, &toolbox, webp(2)).unwrap().enhance_failed);
+
+        let (worker, toolbox) = with(Toolbox::all_working(Helper::fake(|_| panic!("a helper call that panics, on purpose"))));
+        // Large enough that no Suggestion asks for Enhance.
+        let first = import(&worker, &toolbox, png(600, 600)).unwrap();
+        assert!(import(&worker, &toolbox, webp(2)).is_err());
+        assert_eq!(worker.request_kept(|p| Ok(p.image_id())).recv().unwrap(), Ok(first.id));
+    }
+
+    fn png(width: u32, height: u32) -> Vec<u8> {
+        let img = image::RgbaImage::from_pixel(width, height, image::Rgba([200, 10, 10, 255]));
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        bytes.into_inner()
+    }
+
+    #[test]
+    fn an_image_opened_while_the_helper_is_busy_with_the_old_one_gets_its_own_results() {
+        // A stand-in that enlarges and keeps everything, and holds its first Remove background back until told.
+        let (begun, has_begun) = mpsc::channel();
+        let (release, held) = mpsc::channel::<()>();
+        let held = Mutex::new(Some(held));
+        let toolbox = Arc::new(Toolbox::all_working(Helper::fake(move |args| {
+            let after = |name| args[args.iter().position(|a| *a == name).unwrap() + 1];
+            let mut img = image::open(after("--in")).unwrap().into_rgba8();
+            if args[0] == "enhance" {
+                let factor: u32 = after("--factor").parse().unwrap();
+                img = image::imageops::resize(&img, img.width() * factor, img.height() * factor, image::imageops::FilterType::Nearest);
+            } else if let Some(wait) = held.lock().unwrap().take() {
+                begun.send(()).unwrap();
+                wait.recv_timeout(Duration::from_secs(10)).unwrap();
+            }
+            img.save(after("--out")).unwrap();
+            Ok(br#"{"subjects":1}"#.into())
+        })));
+        let worker = Worker::spawn(Pipeline::new(Arc::clone(&toolbox)));
+        let old = import(&worker, &toolbox, png(600, 600)).unwrap();
+        let mut cut_out = old.suggestions.sticker.clone();
+        cut_out.remove_background = Some(RemoveBackground { keep_text: false, edge: 0 });
+        let old_run = request_tools(&worker, old.id, cut_out.clone());
+        has_begun.recv_timeout(Duration::from_secs(10)).unwrap();
+
+        let new = std::thread::scope(|scope| {
+            // It queues behind the old run.
+            let new = scope.spawn(|| import(&worker, &toolbox, png(300, 200)).unwrap());
+            std::thread::sleep(Duration::from_millis(50));
+            release.send(()).unwrap();
+            new.join().unwrap()
+        });
+        let done = |width, height| ToolsAnswer::Done { trim_box: PixelRect { x: 0, y: 0, width, height }, subject_found: true };
+        assert_eq!(old_run.recv().unwrap(), Ok(done(600, 600)));
+        // The new image's Suggestion has its Enhance: 300 × 200, twice as large.
+        assert!(new.suggestions.sticker.enhance.on && !new.enhance_failed);
+        let mut recipe = new.suggestions.sticker.clone();
+        recipe.remove_background = cut_out.remove_background;
+        assert_eq!(request_tools(&worker, new.id, recipe).recv().unwrap(), Ok(done(600, 400)));
+        // A run for the old image that comes late is turned away.
+        assert_eq!(request_tools(&worker, old.id, cut_out).recv().unwrap(), Err(worker::SUPERSEDED.to_string()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn opening_an_image_stops_the_helper_at_work_on_the_old_one() {
+        // A stand-in whose first Remove background takes half a minute; the next one copies the image.
+        let notes = tempfile::tempdir().unwrap();
+        let begun = notes.path().join("begun");
+        let script = format!(r#"if mkdir '{}' 2>/dev/null; then exec sleep 30; fi; cp "$3" "$5"; echo '{{"subjects":1}}'"#, begun.display());
+        let toolbox = Arc::new(Toolbox::all_working(Helper::process(move || {
+            let mut command = std::process::Command::new("/bin/sh");
+            command.args(["-c", &script, "stand-in"]);
+            Ok(command)
+        })));
+        let worker = Worker::spawn(Pipeline::new(Arc::clone(&toolbox)));
+        // Large enough that no Suggestion asks for Enhance.
+        let old = import(&worker, &toolbox, png(600, 600)).unwrap();
+        let mut recipe = old.suggestions.sticker.clone();
+        recipe.remove_background = Some(RemoveBackground { keep_text: false, edge: 0 });
+        let started = std::time::Instant::now();
+        let old_run = request_tools(&worker, old.id, recipe.clone());
+        while !begun.exists() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let new = import(&worker, &toolbox, png(520, 520)).unwrap();
+        assert!(old_run.recv().unwrap().is_err());
+        let done = ToolsAnswer::Done { trim_box: PixelRect { x: 0, y: 0, width: 520, height: 520 }, subject_found: true };
+        assert_eq!(request_tools(&worker, new.id, recipe).recv().unwrap(), Ok(done));
+        assert!(started.elapsed() < Duration::from_secs(20));
     }
 }

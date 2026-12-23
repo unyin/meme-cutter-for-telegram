@@ -4,10 +4,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { MenuCommand } from "@/bindings/MenuCommand";
 import type { Settings } from "@/bindings/Settings";
+import { askForTools } from "./availability";
 import { type Turn, turnedImage } from "./geometry";
 import { importing, openWithDialog } from "./import";
-import { useEditor } from "./store";
-import { askForTools } from "./tools";
+import { isBusy, useEditor } from "./store";
 import { stepZoom, zoomTo } from "./view";
 
 /** Turns or flips the image. Works from the Suggestion too: changing it by hand is Adjust. */
@@ -54,10 +54,14 @@ const COMMANDS: Record<MenuCommand, () => void> = {
   zoomOut: () => zoomStep("out"),
 };
 
-/** Behind the Save dialog only Undo and Redo work, and those only for the typing in it. */
+/**
+ * Behind the Save dialog only Undo and Redo work, and those only for the typing in it. While a tool runs only Open…
+ * works, and it asks before it discards the run; while an image loads nothing does (import.ts ignores a second
+ * import).
+ */
 export function onMenu(command: MenuCommand) {
-  const { loading, saveOpen } = useEditor.getState();
-  if (loading || (saveOpen && command !== "undo" && command !== "redo")) return;
+  const state = useEditor.getState();
+  if ((command !== "open" && isBusy(state)) || (state.saveOpen && command !== "undo" && command !== "redo")) return;
   COMMANDS[command]();
 }
 
@@ -70,8 +74,9 @@ const ARROWS: Record<string, [number, number]> = {
 
 /** Arrows nudge; Enter and Esc finish the Crop tool. Controls that use these keys themselves keep them. */
 export function onKeyDown(e: KeyboardEvent) {
-  const { cropBox, phase, loading, saveOpen, applyCrop, cancelCrop, nudge } = useEditor.getState();
-  if (e.defaultPrevented || loading || saveOpen || e.metaKey || e.ctrlKey || e.altKey) return;
+  const state = useEditor.getState();
+  const { cropBox, phase, saveOpen, applyCrop, cancelCrop, nudge } = state;
+  if (e.defaultPrevented || isBusy(state) || saveOpen || e.metaKey || e.ctrlKey || e.altKey) return;
   const target = e.target instanceof Element ? e.target : null;
   if (cropBox) {
     const finish = e.key === "Escape" ? cancelCrop : e.key === "Enter" && !target?.closest("button") ? applyCrop : null;

@@ -8,11 +8,15 @@ export type OpenedImage = {
  */
 id: number, fileName: string, width: number, height: number, 
 /**
- * What Trim keeps of each frame, before Orientation. The webview does its geometry with these, so it
- * never waits for a render to know the content's size. One entry per frame.
+ * What Trim keeps of each frame, before Orientation. The webview does its geometry with these, so it never
+ * waits for a render to know the content's size; only a tool makes it wait (`run_tools`). One entry per frame.
  */
 trimBoxes: Array<PixelRect>, suggestions: Suggestions, 
 /**
  * Neutral notes for the notice strip.
  */
-notes: Array<string>, };
+notes: Array<string>, 
+/**
+ * A Suggestion should have had Enhance, but it failed: an error for the notice strip (spec 7).
+ */
+enhanceFailed: boolean, };

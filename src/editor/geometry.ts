@@ -1,6 +1,7 @@
-// The editor's geometry (spec 6.1–6.6): pure functions from one Recipe to the next. Nothing here touches
-// pixels; sizes come from the open image, its trim boxes and what the tools left of it (`cuts`), so no function
-// waits for a render.
+// The editor's geometry (spec 6.1–6.8): functions from one Recipe to the next, which change nothing and touch no
+// pixels. Sizes come from the open image, its trim boxes and what the tools have left of it so far (`cuts`, filled
+// by the store), so no function waits for a render. Until a tool has run, its result counts as the whole image,
+// and the store asks again afterwards.
 //
 // A change of the content's size or the Canvas's keeps the content as far off its centred place as it was
 // (`keepCentre`), so doing something and undoing it by hand (turning left then right, 511 then 512) ends
@@ -73,11 +74,24 @@ export function trimBox(image: ImageInfo, r: Recipe): PixelRect {
   return orientRect(image.trimBoxes[r.frame], image, r.orientation);
 }
 
-/** Whether Trim has anything to cut off. Remove background makes see-through edges of its own. */
+/**
+ * Whether Trim has anything to cut off. Remove background makes see-through edges of its own, unless the result is
+ * known to fill the whole image.
+ */
 export function canTrim(image: ImageInfo, r: Recipe): boolean {
-  if (r.removeBackground) return true;
   const box = image.trimBoxes[r.frame];
-  return box.width !== image.width || box.height !== image.height;
+  if (box.width !== image.width || box.height !== image.height) return true;
+  if (!r.removeBackground) return false;
+  const cut = image.cuts?.get(toolsKey(image, r));
+  if (!cut) return true;
+  const [{ width, height }, times] = [sourceRect(image, r), timesLarger(image, r)];
+  return cut.width !== width * times || cut.height !== height * times;
+}
+
+/** What stands beside the Trim button: why it can't do anything, else nothing (spec 6.5). */
+export function trimNote(image: ImageInfo, r: Recipe): string {
+  if (r.crop) return "Off while cropped";
+  return canTrim(image, r) ? "" : "Nothing to trim";
 }
 
 /** The part of the turned Source Image that is used: the Crop, else the Trim box, else all of it. */
@@ -182,8 +196,17 @@ function coverage(image: ImageInfo, r: Recipe) {
   return [r.canvas.width / c.width, r.canvas.height / c.height].map((k) => k * 100);
 }
 
-/** The largest size up to 100% with nothing hanging off the Canvas, centred. */
-export const fitted = (image: ImageInfo, r: Recipe) => centred(image, scaledTo(r, Math.min(...coverage(image, r))));
+/**
+ * Of the two Scales that exactly cover a Canvas side, the larger if nothing hangs off at it, else the smaller; up
+ * to 100%, centred. Drawn sizes are whole pixels, so the larger one can round the other side down to inside the
+ * Canvas. The proportions decide: 1000×200 on a 512×100 Canvas is 500×100.
+ */
+export function fitted(image: ImageInfo, r: Recipe): Recipe {
+  const [less, more] = coverage(image, r).sort((a, b) => a - b);
+  const larger = scaledTo(r, more);
+  const { width, height } = drawnSize(image, larger);
+  return centred(image, width <= r.canvas.width && height <= r.canvas.height ? larger : scaledTo(r, less));
+}
 
 /** Covers the Canvas, but never past 100%, centred. */
 export const filled = (image: ImageInfo, r: Recipe) => centred(image, scaledTo(r, Math.max(...coverage(image, r))));
@@ -263,6 +286,19 @@ export function withTrim(image: ImageInfo, r: Recipe, trim: boolean): Recipe {
 export function withRemoveBackground(image: ImageInfo, r: Recipe, removeBackground: RemoveBackground | null): Recipe {
   const next = { ...r, removeBackground };
   return keepPixelsStill(contentRect(image, r), contentRect(image, next), next);
+}
+
+/**
+ * Another frame, every edit kept (spec 4.4). With Remove background on, each frame is cut to a box of its own, so
+ * the Placement follows the box and the pixels don't move. Each box's corner is rounded by itself, not the distance
+ * between two, so stepping through the frames and back never drifts.
+ */
+export function withFrame(image: ImageInfo, r: Recipe, frame: number): Recipe {
+  const next = { ...r, frame };
+  if (!r.removeBackground) return next;
+  const [from, to] = [contentRect(image, r), contentRect(image, next)];
+  const on = (v: number) => Math.round((v * r.placement.scalePercent) / 100);
+  return move(next, on(to.x) - on(from.x), on(to.y) - on(from.y));
 }
 
 /**

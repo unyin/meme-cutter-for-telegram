@@ -1,24 +1,24 @@
 // Every way an image gets in (spec 4.1): drop, Open…, paste. All of them end in `replaceImage`, which asks
-// 'Discard changes?' first and leaves the open image alone when anything fails.
+// 'Discard changes?' first and leaves the open image alone when anything fails. An import is taken while a tool
+// runs: a run that the user discards is dropped here, and Rust stops its helper.
 import { useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { confirm, open } from "@tauri-apps/plugin-dialog";
 import type { ClipboardContents } from "@/bindings/ClipboardContents";
 import type { OpenedImage } from "@/bindings/OpenedImage";
+import { downloadModel } from "./availability";
 import { suggestedTimes } from "./enhance";
 import { hasUnsavedEdits, useEditor } from "./store";
-import { downloadModel } from "./tools";
 
 let busy = false;
 
 /** Whether an import is under way, its file picker and 'Discard changes?' included. */
 export const importing = () => busy;
 
-/** Runs one import at a time; whatever arrives while one or a tool is under way (or a dialog is open) is ignored. */
+/** Runs one import at a time; whatever arrives while one is under way, or the Save dialog is open, is ignored. */
 async function oneAtATime(run: () => Promise<void>) {
-  const { saveOpen, loading } = useEditor.getState();
-  if (busy || saveOpen || loading) return;
+  if (busy || useEditor.getState().saveOpen) return;
   busy = true;
   try {
     await run();
@@ -30,7 +30,10 @@ async function oneAtATime(run: () => Promise<void>) {
 }
 
 async function replaceImage(load: () => Promise<OpenedImage>, notes: string[] = []) {
-  if (hasUnsavedEdits(useEditor.getState())) {
+  // Looked at after any clipboard read or file picker. A running tool is an edit in the making, and can take half a
+  // minute: discarding it is asked about, not waited for.
+  const state = useEditor.getState();
+  if (state.run !== null || hasUnsavedEdits(state)) {
     const discard = await confirm("Your edits to the current image will be lost.", {
       title: "Discard changes?",
       kind: "warning",
@@ -39,7 +42,9 @@ async function replaceImage(load: () => Promise<OpenedImage>, notes: string[] = 
     });
     if (!discard) return;
   }
-  const { openImage, setNotice, setLoading } = useEditor.getState();
+  const { openImage, setNotice, setLoading, abandonRun } = useEditor.getState();
+  // Discarded now, not once the new image is in: what it still does must not land on the old one either.
+  abandonRun();
   setLoading(true);
   const image = await load().finally(() => setLoading(false));
   openImage(image);
