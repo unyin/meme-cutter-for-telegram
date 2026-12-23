@@ -195,13 +195,14 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 
 ### 6.7 Remove background (macOS 14+) [TKT-4, TKT-8]
 
-- Apple Vision subject lifting through the helper (section 14). All subjects found are kept.
+- Apple Vision subject lifting through the helper (section 14). All subjects found are kept. When it finds none, the helper asks again with a black margin of a tenth of the longest side around the picture: Vision misses subjects in some frames that it finds in the next, and with the margin it found them in frames 2 to 5 of the test animation, and nothing false in the pictures without a subject. A second answer that keeps the whole picture counts as none. [TKT-41, user]
+- Cut-outs of one image lie on one grid of whole Canvas pixels: each side is rounded by itself, so switching Keep text, Edge or the tool, in any order, moves nothing. The grid turns with the image, so turns and flips keep the size. [TKT-41, user]
 - **No subject**: turning Remove background on in a still image then changes nothing, and the note says why. In an animation it goes on all the same, so that the frames that do have a subject are cut. [TKT-41, user] Once it is on, a change (frame, Crop, turn, …) whose result has no subject keeps it on: that image is shown uncut, with the note, and a later one with a subject is cut again. Each frame is cut to its own box, so while it is on, changing the frame moves the Placement to keep the visible pixels still (4.4). [TKT-41]
 - **Keep text** checkbox, checked by default: Vision text-line boxes (accurate recogniser) are added to the subject mask, so captions survive, each line with its own background as a box.
   - While Remove background is on, toggling the checkbox cuts out again at once and is one undo step. While it is off, it runs nothing, is not an undo step, and is what turning Remove background on will take. [TKT-41, user]
   - The value is a field of the Remove background step in the Recipe; the checkbox shows it, after Undo as well.
 - Notices: 'No subject found' (a normal result, e.g. screenshot memes); 'Preparing text recognition (first time only)', shown once a run takes 3 s, longer than any warm one (the first run took 30–53 s; an update of the helper at the same path stayed fast, 0.4 s [TKT-42]).
-- About 0.15 s per run once warm.
+- About 0.15 s per run once warm, also when it asks twice.
 - **Edge** slider, 0–3 px, default 0 [TKT-12]: shrinks the cut-out edge by N px and softens it over the same width, to remove halos. Done in Rust on the alpha channel (imageproc erode and blur) right after Remove background, so moving it never re-runs the helper. A Recipe field of the Remove background step; one undo step on release. Fixed size; disabled while Remove background is off.
 
 ### 6.8 Enhance (macOS 26+) [TKT-1, TKT-4, TKT-8]
@@ -389,6 +390,7 @@ Standing rule: existing libraries first. Each piece below exists because no main
 |---|---|---|---|
 | Modifier-gated snapping with guide lines (Shift / Alt / Shift+Alt, Canvas edge-handle snap) | ~80 | Fabric's guidelines are object-to-object and always on; Moveable unmaintained since 2023; Konva's demo has no licence | TKT-2 |
 | Pixel rounding, arrow nudges, opposite-edge anchoring | ~30 | A few lines of glue each on Konva | TKT-2 |
+| One grid of whole Canvas pixels for cut-outs, Crops and Trim boxes (TypeScript and Rust) | ~80 | App-specific geometry; both sides must round alike | TKT-41 |
 | Render worker with latest-request slot | ~25 | App-specific job queue | TKT-11 |
 | Per-stage pixel cache | ~40 | App-specific pipeline | TKT-11 |
 | Resize / place / compose glue | ~40 | Joins fast_image_resize to the Canvas model | TKT-11 |

@@ -84,7 +84,8 @@ enum Key {
     /// The Keep text value; `None` is off.
     RemoveBackground(Option<bool>),
     Edge(u8),
-    Trim(bool),
+    /// The Orientation the image has; `None` is off.
+    Trim(Option<Orientation>),
     /// Scale as raw bits, so the cache compares exactly what the Recipe stores.
     Resize(u64),
 }
@@ -95,6 +96,9 @@ struct Staged {
     image: Image,
     /// Remove background is on and found no subject, so the image goes on as it was.
     uncut: bool,
+    /// How far the Trim after the tools cut in from the sides that are the Source Image's left and top, or its top
+    /// and left after a quarter turn.
+    corner: (u32, u32),
 }
 
 /// `input` is `None` only for the first stage.
@@ -116,7 +120,7 @@ fn key(stage: Stage, r: &Recipe, input: Option<&Staged>) -> Key {
         Stage::Edge => Key::Edge(cut().map_or(0, |b| b.edge)),
         // Crop overrides Trim (spec 6.4). Without Remove background the Crop stage has trimmed already; Enhance may
         // have faded an edge to nothing, but the webview counts on exactly the enlarged size.
-        Stage::Trim => Key::Trim(r.trim && r.crop.is_none() && cut().is_some()),
+        Stage::Trim => Key::Trim((r.trim && r.crop.is_none() && cut().is_some()).then_some(r.orientation)),
         Stage::Resize => Key::Resize(r.placement.scale_percent.to_bits()),
     }
 }
@@ -171,7 +175,7 @@ impl Pipeline {
     pub fn run_tools(&mut self, recipe: &Recipe) -> Result<ToolsAnswer, String> {
         match self.run_to(LAST_TOOL, recipe) {
             // Without a subject the Trim after the tools doesn't run, so all of the image is kept.
-            Ok(Staged { image, uncut }) => Ok(ToolsAnswer::Done { trim_box: if uncut { whole(&image) } else { trim_box(&image) }, subject_found: !uncut }),
+            Ok(Staged { image, uncut, .. }) => Ok(ToolsAnswer::Done { trim_box: if uncut { whole(&image) } else { trim_box(&image) }, subject_found: !uncut }),
             Err(e) if e == ENHANCE_FAILED => Ok(ToolsAnswer::EnhanceFailed),
             Err(e) => Err(e),
         }
@@ -205,25 +209,29 @@ impl Pipeline {
 }
 
 fn run(key: Key, source: &Source, tools: Option<&Toolbox>, input: Option<&Staged>) -> Result<Staged, String> {
-    let uncut = input.is_some_and(|done| done.uncut);
+    let (uncut, corner) = input.map_or((false, (0, 0)), |done| (done.uncut, done.corner));
     let input = || input.expect("only the Frame stage has no input").image.clone();
     let tools = || tools.ok_or("The tools aren't available");
     let image = match key {
         Key::Frame(frame) => source.frames.get(frame as usize).cloned().ok_or_else(|| format!("No frame {}", frame + 1))?,
         Key::Orientation(orientation) => orient(&input(), orientation),
         Key::Crop(rect) => cut(&input(), rect)?,
-        Key::Enhance(1) | Key::RemoveBackground(None) | Key::Edge(0) | Key::Trim(false) => input(),
+        Key::Enhance(1) | Key::RemoveBackground(None) | Key::Edge(0) | Key::Trim(None) => input(),
         Key::Enhance(factor) => tools()?.enhance(&input(), factor)?,
         Key::RemoveBackground(Some(keep_text)) => {
             let image = input();
             let cut_out = tools()?.remove_background(&image, keep_text)?;
-            return Ok(Staged { uncut: cut_out.is_none(), image: cut_out.unwrap_or(image) });
+            return Ok(Staged { uncut: cut_out.is_none(), image: cut_out.unwrap_or(image), corner: (0, 0) });
         }
         Key::Edge(px) => soften_edge(&input(), px),
-        Key::Trim(true) => trim(&input()),
-        Key::Resize(scale) => resize_to_scale(&input(), f64::from_bits(scale))?,
+        Key::Trim(Some(orientation)) => {
+            let image = input();
+            let rect = trim_box(&image);
+            return Ok(Staged { image: cut(&image, rect)?, uncut, corner: source_corner(&image, rect, orientation) });
+        }
+        Key::Resize(scale) => resize_to_scale(&input(), corner, f64::from_bits(scale))?,
     };
-    Ok(Staged { image, uncut })
+    Ok(Staged { image, uncut, corner })
 }
 
 /// Shrinks what is visible by `px` and fades its edge over the same width, to remove halos (spec 6.7). The
@@ -268,9 +276,15 @@ fn cut(img: &Image, rect: PixelRect) -> Result<Image, String> {
     Ok(Image::new(width, height, rgba))
 }
 
-/// Cuts fully transparent rows and columns off the edges (spec 6.5).
-pub fn trim(img: &Image) -> Image {
-    cut(img, trim_box(img)).expect("the trim box lies inside the image")
+/// How far `rect` lies in from the sides of `img` that its Orientation made of the Source Image's first ones.
+/// Measured from there, a turn or flip changes nothing.
+fn source_corner(img: &Image, rect: PixelRect, o: Orientation) -> (u32, u32) {
+    let backwards_x = matches!(o.quarter_turns % 4, 1 | 2) != o.mirrored;
+    let backwards_y = o.quarter_turns % 4 >= 2;
+    (
+        if backwards_x { img.width - rect.x - rect.width } else { rect.x },
+        if backwards_y { img.height - rect.y - rect.height } else { rect.y },
+    )
 }
 
 fn whole(img: &Image) -> PixelRect {
@@ -299,13 +313,26 @@ pub fn compose(content: &Image, canvas: CanvasSize, placement: Placement) -> Ima
 
 /// Drawn size for a Scale: whole pixels, at least 1 (spec 6.2).
 pub fn drawn_size(width: u32, height: u32, scale_percent: f64) -> (u32, u32) {
-    let side = |s: u32| ((s as f64 * scale_percent / 100.0).round() as u32).max(1);
-    (side(width), side(height))
+    drawn_size_of_cut((0, 0), width, height, scale_percent)
+}
+
+/// The same for what Trim took at `corner` (see `Staged`) out of a larger image. It goes from edge to edge on that
+/// image's grid, so a side they share stays exactly where it is. The same rule as `rectOnGrid` in
+/// src/editor/geometry.ts.
+fn drawn_size_of_cut(corner: (u32, u32), width: u32, height: u32, scale_percent: f64) -> (u32, u32) {
+    let side = |start: u32, length: u32| (on_grid(start + length, scale_percent) - on_grid(start, scale_percent)).max(1);
+    (side(corner.0, width), side(corner.1, height))
+}
+
+/// Where a pixel edge comes to lie at the Scale, in whole Canvas pixels. The same rule as `onGrid` in
+/// src/editor/geometry.ts; the millionth keeps halves from going either way with the last digit of a product.
+fn on_grid(v: u32, scale_percent: f64) -> u32 {
+    (v as f64 * scale_percent / 100.0 + 0.5 + 1e-6).floor() as u32
 }
 
 /// The only resizer in the app: Lanczos3, alpha-aware (spec 13.3).
-fn resize_to_scale(img: &Image, scale_percent: f64) -> Result<Image, String> {
-    let (w, h) = drawn_size(img.width, img.height, scale_percent);
+fn resize_to_scale(img: &Image, corner: (u32, u32), scale_percent: f64) -> Result<Image, String> {
+    let (w, h) = drawn_size_of_cut(corner, img.width, img.height, scale_percent);
     if (w, h) == (img.width, img.height) {
         return Ok(img.clone());
     }
@@ -510,6 +537,50 @@ mod tests {
     }
 
     #[test]
+    fn a_cut_out_is_resized_from_edge_to_edge_on_the_grid_of_its_image() {
+        // The same numbers as in "a cut-out's drawn size is the one Rust renders" in src/editor/geometry.test.ts.
+        let subject = PixelRect { x: 5, y: 7, width: 21, height: 13 };
+        let toolbox = Toolbox::all_working(Helper::fake(move |args| {
+            let after = |name| args[args.iter().position(|a| *a == name).unwrap() + 1];
+            let mut img = image::open(after("--in")).unwrap().into_rgba8();
+            for (x, y, pixel) in img.enumerate_pixels_mut() {
+                let inside = (subject.x..subject.x + subject.width).contains(&x) && (subject.y..subject.y + subject.height).contains(&y);
+                pixel[3] = if inside { 255 } else { 0 };
+            }
+            img.save(after("--out")).unwrap();
+            Ok(br#"{"subjects":1}"#.into())
+        }));
+        let mut p = Pipeline::new(Arc::new(toolbox));
+        p.load(Source { frames: vec![Image::new(40, 30, [200, 10, 10, 255].repeat(1200))] });
+        for (scale, width, height) in [(50.0, 10, 6), (47.4, 10, 6), (30.0, 6, 4), (90.0, 18, 12), (3.0, 1, 1)] {
+            let mut r = Recipe::untouched();
+            r.placement.scale_percent = scale;
+            r.trim = true;
+            r.remove_background = Some(RemoveBackground { keep_text: false, edge: 0 });
+            let out = p.render(&r).unwrap();
+            assert_eq!((out.width, out.height), (width, height), "at {scale}%");
+        }
+    }
+
+    #[test]
+    fn turning_an_image_leaves_the_corner_of_its_cut_out_where_it_was() {
+        let clear_but_for_the_subject = |x, y| {
+            let mut img = RgbaImage::new(40, 30);
+            imageops::replace(&mut img, &RgbaImage::from_pixel(21, 13, image::Rgba([9, 9, 9, 255])), x, y);
+            Image::from(img)
+        };
+        let source = clear_but_for_the_subject(5, 7);
+        for quarter_turns in 0..4 {
+            for mirrored in [false, true] {
+                let o = Orientation { quarter_turns, mirrored };
+                let turned = orient(&source, o);
+                let corner = if quarter_turns % 2 == 0 { (5, 7) } else { (7, 5) };
+                assert_eq!(source_corner(&turned, trim_box(&turned), o), corner, "{o:?}");
+            }
+        }
+    }
+
+    #[test]
     fn resize_gives_whole_pixel_drawn_size() {
         let mut p = pipeline();
         let mut r = Recipe::untouched();
@@ -523,6 +594,7 @@ mod tests {
 
     #[test]
     fn trim_cuts_only_transparent_edges() {
+        let trim = |img: &Image| cut(img, trim_box(img)).unwrap();
         // 6×5, transparent but for (1,2) and (4,3); the see-through pixels between them stay.
         let mut rgba = vec![0; 6 * 5 * 4];
         rgba[(2 * 6 + 1) * 4..][..4].copy_from_slice(&[10, 20, 30, 1]);

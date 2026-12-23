@@ -54,14 +54,41 @@ func masked(_ image: CIImage, by mask: CIImage) -> CIImage {
 
 // MARK: Remove background (spec 6.7)
 
+/// The mask of the subjects Vision finds, and how many; `nil` when there are none or, with a margin,
+/// when it takes the whole picture for one.
+func subjects(in image: CIImage, margin: CGFloat) throws -> (mask: CIImage, count: Int)? {
+    var framed = image
+    if margin > 0 {
+        let black = CIImage(color: .black).cropped(to: image.extent.insetBy(dx: -margin, dy: -margin))
+        framed = image.composited(over: black).transformed(by: CGAffineTransform(translationX: margin, y: margin))
+    }
+    let vision = VNImageRequestHandler(ciImage: framed)
+    let request = VNGenerateForegroundInstanceMaskRequest()
+    try vision.perform([request])
+    guard let found = request.results?.first, !found.allInstances.isEmpty else { return nil }
+    let buffer = try found.generateScaledMaskForImage(forInstances: found.allInstances, from: vision)
+    let mask = CIImage(cvPixelBuffer: buffer, options: [.colorSpace: NSNull()])
+        .transformed(by: CGAffineTransform(translationX: -margin, y: -margin)).cropped(to: image.extent)
+    if margin > 0 && share(of: mask) > 0.98 { return nil }
+    return (mask, found.allInstances.count)
+}
+
+/// How much of a mask is white, 0 to 1.
+func share(of mask: CIImage) -> CGFloat {
+    let average = mask.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: mask.extent)])
+    var value: Float = 0
+    CIContext(options: [.workingColorSpace: NSNull()]).render(
+        average, toBitmap: &value, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .Rf, colorSpace: nil)
+    return CGFloat(value)
+}
+
 func removeBackground(from input: String, to output: String, keepText: Bool) -> Never {
     // Without colour management: only the transparency changes, so the colours must come out as they went in.
     let plain: [CIImageOption: Any] = [.colorSpace: NSNull()]
     let context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
     let pixels = load(input, options: plain)
     // Vision gets the tagged image: it does want to know the colours.
-    let vision = VNImageRequestHandler(ciImage: load(input, options: [.colorSpace: sRGB]))
-    let subjects = VNGenerateForegroundInstanceMaskRequest()
+    let tagged = load(input, options: [.colorSpace: sRGB])
     let text = VNRecognizeTextRequest()
     text.recognitionLevel = .accurate // `.fast` misses words
     text.usesLanguageCorrection = false // only the boxes matter
@@ -69,11 +96,12 @@ func removeBackground(from input: String, to output: String, keepText: Bool) -> 
     var mask: CIImage
     let count: Int
     do {
-        try vision.perform([subjects])
-        guard let found = subjects.results?.first, !found.allInstances.isEmpty else { finish(["subjects": 0]) }
-        count = found.allInstances.count
-        mask = CIImage(cvPixelBuffer: try found.generateScaledMaskForImage(forInstances: found.allInstances, from: vision), options: plain)
-        if keepText { try vision.perform([text]) }
+        // Vision misses subjects in some pictures that it finds once there is black around them. A tenth of the
+        // longest side works best: other widths and lighter margins find less, or take the whole picture for a subject.
+        let margin = (max(tagged.extent.width, tagged.extent.height) / 10).rounded()
+        guard let found = try subjects(in: tagged, margin: 0) ?? subjects(in: tagged, margin: margin) else { finish(["subjects": 0]) }
+        (mask, count) = found
+        if keepText { try VNImageRequestHandler(ciImage: tagged).perform([text]) }
     } catch {
         fail(error.localizedDescription)
     }

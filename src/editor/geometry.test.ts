@@ -5,7 +5,7 @@ import {
   boxFromScreen, boxToScreen, canTrim, centred, contentRect, cropped, drawnRect, drawnSize, filled, fitted, type ImageInfo,
   lockedSide, overhang, placedAt, shrunkToContent, squareCanvas, trimBox, type Turn, turnedImage, uncropped, untouched,
   toolsKey, trimNote, withCanvasSide, withDraggedEdge, withDrawnSide, withEnhanceSettled, withFrame, withOutput, withRemoveBackground, withScale,
-  withTrim, withTypedPosition,
+  withTrim, withTypedPosition, timesLarger, sourceRect,
 } from "./geometry";
 
 /** 300 × 200 with see-through edges: 20 left, 10 top, 40 right, 30 bottom. */
@@ -350,4 +350,124 @@ test("the note beside Trim says why it can't be used, and nothing when it can", 
   expect(trimNote(image, base)).toBe("");
   expect(trimNote(large, base)).toBe("Nothing to trim");
   expect(trimNote(image, { ...base, crop: { x: 0, y: 0, width: 9, height: 9 } })).toBe("Off while cropped");
+});
+
+test("cut-outs of one image share a grid: whatever is switched in whatever order, nothing moves and no side is a pixel off", () => {
+  // As cartoon.jfif with and without its text (TKT-41), and awkward ones.
+  const cutsOf: [PixelRect, PixelRect][] = [
+    [{ x: 9, y: 0, width: 1071, height: 1071 }, { x: 90, y: 487, width: 990, height: 584 }],
+    [{ x: 1, y: 3, width: 1079, height: 1068 }, { x: 333, y: 1, width: 747, height: 1070 }],
+  ];
+  const source: ImageInfo = { ...image, width: 1080, height: 1071, trimBoxes: [{ x: 0, y: 0, width: 1080, height: 1071 }] };
+  const start = { ...untouched(source, base), trim: true };
+  const [text, bare] = [true, false].map((keepText) => ({ keepText, edge: 0 }));
+  for (const [withText, without] of cutsOf) {
+    const cuts = new Map([
+      [toolsKey(source, { ...start, removeBackground: text }), withText],
+      [toolsKey(source, { ...start, removeBackground: bare }), without],
+    ]);
+    const cut: ImageInfo = { ...source, cuts };
+    for (let scale = 1; scale <= 100; scale += 0.37) {
+      const off = withScale(cut, start, scale);
+      const whole = drawnRect(cut, off);
+      const on = (r: Recipe, tool: typeof text | null) => withRemoveBackground(cut, r, tool);
+      expect(on(on(off, text), bare)).toEqual(on(off, bare));
+      expect(on(on(off, bare), text)).toEqual(on(off, text));
+      expect(on(on(on(off, text), bare), null)).toEqual(off);
+      for (const tool of [text, bare]) {
+        const drawn = drawnRect(cut, on(off, tool));
+        // Both reach the image's right and bottom sides.
+        if (drawn.width > 1) expect(drawn.x + drawn.width).toBe(whole.x + whole.width);
+        if (drawn.height > 1) expect(drawn.y + drawn.height).toBe(whole.y + whole.height);
+      }
+    }
+  }
+});
+
+test("a cut-out's drawn size is the one Rust renders", () => {
+  // The same numbers as in `a_cut_out_is_resized_from_edge_to_edge_on_the_grid_of_its_image` in src-tauri/src/pipeline.rs.
+  const source: ImageInfo = { ...image, width: 40, height: 30, trimBoxes: [{ x: 0, y: 0, width: 40, height: 30 }] };
+  const r: Recipe = { ...untouched(source, base), trim: true, removeBackground: { keepText: false, edge: 0 } };
+  const cut: ImageInfo = { ...source, cuts: new Map([[toolsKey(source, r), { x: 5, y: 7, width: 21, height: 13 }]]) };
+  for (const [scale, width, height] of [[50, 10, 6], [47.4, 10, 6], [30, 6, 4], [90, 18, 12], [3, 1, 1]]) {
+    expect(drawnSize(cut, withScale(cut, r, scale))).toEqual({ width, height });
+  }
+});
+
+test("turns and flips keep a cut-out's size, and Reset crop puts everything back even when the tools were switched while cropped", () => {
+  const source: ImageInfo = { ...image, width: 1080, height: 1071, trimBoxes: [{ x: 0, y: 0, width: 1080, height: 1071 }] };
+  const small: ImageInfo = { ...source, width: 120, height: 90, trimBoxes: [{ x: 0, y: 0, width: 120, height: 90 }] };
+  const bare = { keepText: false, edge: 0 };
+  const turns: Turn[] = ["flipHorizontal", "flipVertical", "left", "right"];
+  for (const [from, subject, enhance] of [
+    [source, { x: 90, y: 487, width: 990, height: 584 }, false],
+    [source, { x: 333, y: 1, width: 700, height: 1069 }, false],
+    [small, { x: 7, y: 11, width: 95, height: 63 }, true],
+  ] as const) {
+    const cuts = new Map<string, PixelRect>();
+    const cut: ImageInfo = { ...from, cuts };
+    const start: Recipe = { ...untouched(from, base), trim: true, enhance: { on: enhance, factor: "x4" } };
+    const times = timesLarger(cut, start);
+    // What the tool leaves of the image, however it is turned.
+    for (const quarterTurns of [0, 1, 2, 3]) {
+      for (const mirrored of [false, true]) {
+        const r = { ...start, orientation: { quarterTurns, mirrored }, removeBackground: bare };
+        const { x, y, width, height } = trimBox({ ...from, trimBoxes: [subject] }, r);
+        cuts.set(toolsKey(cut, r), { x: x * times, y: y * times, width: width * times, height: height * times });
+      }
+    }
+    for (let scale = 7; scale <= 100; scale += 1.37) {
+      const off = withScale(cut, start, scale);
+      const on = withRemoveBackground(cut, off, bare);
+      const size = drawnSize(cut, on);
+      for (const turn of turns) {
+        const { width, height } = drawnSize(cut, turnedImage(cut, on, turn));
+        expect(turn === "left" || turn === "right" ? { width: height, height: width } : { width, height }).toEqual(size);
+      }
+      for (const r of [on, turnedImage(cut, on, "right"), turnedImage(cut, on, "flipHorizontal")]) {
+        const all = drawnRect(cut, r);
+        const c = cropped(cut, r, { x: all.x + 1, y: all.y + 2, width: all.width - 3, height: all.height - 2 });
+        expect(uncropped(cut, c)).toEqual(r);
+        expect(uncropped(cut, withRemoveBackground(cut, c, null))).toEqual(withRemoveBackground(cut, r, null));
+      }
+    }
+  }
+});
+
+test("a Crop of an enhanced image stays inside it when one side is only pulled in a little", () => {
+  for (const [side, factor] of [[40, "x16"], [60, "x8"], [128, "x4"], [250, "x4"], [250, "x2"]] as const) {
+    const small: ImageInfo = { ...image, width: side, height: side, trimBoxes: [{ x: 0, y: 0, width: side, height: side }] };
+    const r = fitted(small, { ...untouched(small, base), trim: true, enhance: { on: true, factor } });
+    const all = drawnRect(small, r);
+    for (let by = 0; by <= 12; by++) {
+      for (const box of [{ ...all, width: all.width - by }, { ...all, height: all.height - by }, { ...all, x: all.x + by, width: all.width - by }]) {
+        const { crop } = cropped(small, r, box);
+        if (!crop) throw new Error("no Crop");
+        expect(Math.min(crop.x, crop.y)).toBeGreaterThanOrEqual(0);
+        expect(Math.min(crop.width, crop.height)).toBeGreaterThanOrEqual(1);
+        expect(Math.max(crop.x + crop.width, crop.y + crop.height)).toBeLessThanOrEqual(side);
+      }
+    }
+  }
+});
+
+test("a second Crop never brings back what the first one removed", () => {
+  for (const [side, factor] of [[1000, null], [40, "x16"], [128, "x4"], [250, "x2"]] as const) {
+    const source: ImageInfo = { ...image, width: side, height: side, trimBoxes: [{ x: 0, y: 0, width: side, height: side }] };
+    const start: Recipe = { ...untouched(source, base), trim: true, enhance: { on: factor !== null, factor: factor ?? "suggested" } };
+    for (const scale of [31, 47.4, 77.7, 94, 100]) {
+      const r = withScale(source, start, scale);
+      const all = drawnRect(source, r);
+      const once = cropped(source, r, { ...all, width: Math.round(all.width / 2), height: Math.round(all.height / 3) });
+      const kept = drawnRect(source, once);
+      for (let by = 1; by < Math.min(40, kept.width, kept.height); by++) {
+        const twice = cropped(source, once, { x: kept.x + by, y: kept.y + by, width: kept.width - by, height: kept.height - by });
+        const [first, second] = [sourceRect(source, once), sourceRect(source, twice)];
+        expect(second.x).toBeGreaterThanOrEqual(first.x);
+        expect(second.y).toBeGreaterThanOrEqual(first.y);
+        expect(second.x + second.width).toBeLessThanOrEqual(first.x + first.width);
+        expect(second.y + second.height).toBeLessThanOrEqual(first.y + first.height);
+      }
+    }
+  }
 });

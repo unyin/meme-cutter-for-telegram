@@ -120,18 +120,65 @@ export const trimsAfterTools = (r: Recipe) => r.removeBackground !== null && r.t
  * tools have run for this Recipe, as if Remove background had kept everything.
  */
 export function contentRect(image: ImageInfo, r: Recipe): PixelRect {
+  const { all, cut } = afterTools(image, r);
+  return { ...cut, x: all.x + cut.x, y: all.y + cut.y };
+}
+
+/** `all` is what goes through the tools, in enlarged pixels; `cut` is the part of it that is left, from its corner. */
+function afterTools(image: ImageInfo, r: Recipe): { all: PixelRect; cut: PixelRect } {
   const times = timesLarger(image, r);
   const { x, y, width, height } = sourceRect(image, r);
   const all = { x: x * times, y: y * times, width: width * times, height: height * times };
   const cut = trimsAfterTools(r) ? image.cuts?.get(toolsKey(image, r)) : undefined;
-  return cut ? { ...cut, x: all.x + cut.x, y: all.y + cut.y } : all;
+  return { all, cut: cut ?? { ...all, x: 0, y: 0 } };
 }
 
-/** Whole pixels, at least 1. The same rule as `drawn_size` in src-tauri/src/pipeline.rs. */
+/** The whole turned Source Image, in enlarged pixels. */
+function enlargedSize(image: ImageInfo, r: Recipe): Size {
+  const [{ width, height }, times] = [orientedSize(image, r.orientation), timesLarger(image, r)];
+  return { width: width * times, height: height * times };
+}
+
+/**
+ * Where a pixel edge comes to lie at the Scale, in whole Canvas pixels. The same rule as `on_grid` in
+ * src-tauri/src/pipeline.rs; the millionth keeps halves from going either way with the last digit of a product.
+ */
+const onGrid = (v: number, scalePercent: number) => Math.floor((v * scalePercent) / 100 + 0.5 + 1e-6);
+
+/** Whether the turned image runs against the Source Image along x and along y. */
+const runsBackwards = ({ quarterTurns, mirrored }: Orientation) =>
+  ({ x: (quarterTurns === 1 || quarterTurns === 2) !== mirrored, y: quarterTurns >= 2 });
+
+/**
+ * `contentRect` in whole Canvas pixels. A cut-out goes from edge to edge on the grid of the image it was cut from,
+ * so a side it shares with that image, or with another cut-out of it, stays exactly where it is. The grid turns
+ * with the image, so turns and flips keep the size. A Crop or Trim box that ends at the image's right or bottom
+ * side is placed from that side, for the same reason.
+ */
+function rectOnGrid(image: ImageInfo, r: Recipe): PixelRect {
+  const { all, cut } = afterTools(image, r);
+  const on = (v: number) => onGrid(v, r.placement.scalePercent);
+  const backwards = runsBackwards(r.orientation);
+  const span = (start: number, length: number, room: number, back: boolean) => {
+    const edge = (v: number) => (back ? on(room) - on(room - v) : on(v));
+    return { start: edge(start), length: Math.max(1, edge(start + length) - edge(start)) };
+  };
+  const h = span(cut.x, cut.width, all.width, backwards.x);
+  const v = span(cut.y, cut.height, all.height, backwards.y);
+  const whole = enlargedSize(image, r);
+  const corner = (start: number, length: number, room: number) => (start + length === room ? on(room) - on(length) : on(start));
+  return {
+    x: corner(all.x, all.width, whole.width) + h.start,
+    y: corner(all.y, all.height, whole.height) + v.start,
+    width: h.length,
+    height: v.length,
+  };
+}
+
+/** Whole pixels, at least 1. The same rule as `drawn_size_of_cut` in src-tauri/src/pipeline.rs. */
 export function drawnSize(image: ImageInfo, r: Recipe): Size {
-  const side = (s: number) => Math.max(1, Math.round((s * r.placement.scalePercent) / 100));
-  const { width, height } = contentRect(image, r);
-  return { width: side(width), height: side(height) };
+  const { width, height } = rectOnGrid(image, r);
+  return { width, height };
 }
 
 /** Moves the content by whole Canvas pixels. */
@@ -270,35 +317,32 @@ export const withOutput = (image: ImageInfo, r: Recipe, output: Output): Recipe 
 
 // ---- Tools ----
 
-/** Moves the content so that the pixels both rects show stay where they are. */
-function keepPixelsStill(from: PixelRect, to: PixelRect, next: Recipe): Recipe {
-  const k = next.placement.scalePercent / 100;
-  return move(next, Math.round((to.x - from.x) * k), Math.round((to.y - from.y) * k));
+/**
+ * `next` moved so that the pixels it shares with `before`, at the same Scale, stay where they are. Each corner is
+ * put on the grid by itself, not the distance between two, so going to and fro, by any way, never drifts.
+ */
+function keepPixelsStill(image: ImageInfo, before: Recipe, next: Recipe): Recipe {
+  const [from, to] = [rectOnGrid(image, before), rectOnGrid(image, next)];
+  return move(next, to.x - from.x, to.y - from.y);
 }
 
 /** Trim on or off; the visible pixels don't move. */
 export function withTrim(image: ImageInfo, r: Recipe, trim: boolean): Recipe {
-  const next = { ...r, trim };
-  return keepPixelsStill(contentRect(image, r), contentRect(image, next), next);
+  return keepPixelsStill(image, r, { ...r, trim });
 }
 
 /** Remove background on, with these values, or off (`null`); the pixels that stay don't move. */
 export function withRemoveBackground(image: ImageInfo, r: Recipe, removeBackground: RemoveBackground | null): Recipe {
-  const next = { ...r, removeBackground };
-  return keepPixelsStill(contentRect(image, r), contentRect(image, next), next);
+  return keepPixelsStill(image, r, { ...r, removeBackground });
 }
 
 /**
  * Another frame, every edit kept (spec 4.4). With Remove background on, each frame is cut to a box of its own, so
- * the Placement follows the box and the pixels don't move. Each box's corner is rounded by itself, not the distance
- * between two, so stepping through the frames and back never drifts.
+ * the Placement follows the box and the pixels don't move.
  */
 export function withFrame(image: ImageInfo, r: Recipe, frame: number): Recipe {
   const next = { ...r, frame };
-  if (!r.removeBackground) return next;
-  const [from, to] = [contentRect(image, r), contentRect(image, next)];
-  const on = (v: number) => Math.round((v * r.placement.scalePercent) / 100);
-  return move(next, on(to.x) - on(from.x), on(to.y) - on(from.y));
+  return r.removeBackground ? keepPixelsStill(image, r, next) : next;
 }
 
 /**
@@ -337,29 +381,81 @@ export function boxFromScreen(crop: PixelRect, content: PixelRect, zoom: number)
   return { x: h.start, y: v.start, width: h.length, height: v.length };
 }
 
+interface CropSide {
+  /** The box, from the drawn content's corner, in Canvas pixels. */
+  boxFrom: number;
+  boxSize: number;
+  /** Where the drawn content starts, in enlarged pixels and on the grid. */
+  drawnFrom: number;
+  gridFrom: number;
+  /** The part of the turned Source Image in use, and all of it. */
+  from: number;
+  size: number;
+  room: number;
+  /** What is not in use is see-through: Trim hides it, not an earlier Crop. */
+  trimmed: boolean;
+  times: number;
+  scalePercent: number;
+}
+
+/**
+ * One side of a Crop, in pixels of the turned Source Image. Without Enhance the drawn
+ * Crop is exactly the box's size, and the start lies on the grid wherever both can be had, so Reset crop puts
+ * everything back, also when the tools were switched meanwhile.
+ */
+function cropSide({ boxFrom, boxSize, drawnFrom, gridFrom, from, size, room, trimmed, times, scalePercent }: CropSide) {
+  const scale = (scalePercent / 100) * times;
+  let length = clamp(Math.round(boxSize / scale), 1, size);
+  let start = Math.round(boxFrom / scale + drawnFrom / times);
+  // An enhanced Crop isn't placed by the box, and its pixels can be too far apart for the grid.
+  if (times === 1) {
+    const at = boxFrom + gridFrom;
+    // The first image pixel that comes to lie at `v` on the grid.
+    const first = (v: number) => Math.ceil((v - 0.5 - 1e-6) / scale);
+    const onto = (pixel: number, v: number) => clamp(pixel, first(v), Math.max(first(v), first(v + 1) - 1));
+    [start, length] = [onto(start, at), clamp(onto(length, boxSize), 1, size)];
+    // A Crop that ends at the image's far side is placed from there, so only a box that reaches it may.
+    const reaches = at + boxSize >= onGrid(room, scalePercent);
+    const furthest = reaches ? room : room - 1;
+    const end = Math.min(from + size, furthest);
+    // Both are rounded, so they can end too far: take the start back first, then the length.
+    if (start + length > end) start = Math.max(first(at), end - length);
+    if (start + length > end) length = clamp(end - start, Math.max(1, first(boxSize)), length);
+    // If that isn't enough, reaching a little into the see-through part does no harm: at most about a Canvas pixel.
+    if (trimmed) return { start: clamp(start, 0, furthest - length), length };
+  }
+  return { start: clamp(start, from, from + size - length), length };
+}
+
 /** Crops to `box` (whole Canvas pixels, inside the drawn content). Keeps Scale; the box stays in place (spec 6.4). */
 export function cropped(image: ImageInfo, r: Recipe, box: PixelRect): Recipe {
-  const [c, source, times] = [contentRect(image, r), sourceRect(image, r), timesLarger(image, r)];
-  const { x, y, scalePercent } = r.placement;
-  // The length is mapped by itself, so the drawn Crop is exactly the box's size: rounding both ends could
-  // lose a pixel below 100%. Drawn sizes are rounded, so both are kept inside the content.
-  const span = (boxFrom: number, boxSize: number, at: number, drawnFrom: number, from: number, size: number) => {
-    const length = clamp(Math.round((boxSize * 100) / scalePercent / times), 1, size);
-    const start = Math.round((((boxFrom - at) * 100) / scalePercent + drawnFrom) / times);
-    return { start: clamp(start, from, from + size - length), length };
+  const [content, grid, source] = [contentRect(image, r), rectOnGrid(image, r), sourceRect(image, r)];
+  const [whole, times] = [orientedSize(image, r.orientation), timesLarger(image, r)];
+  const along = (side: Side) => {
+    const axis = axisOf(side);
+    return cropSide({
+      boxFrom: box[axis] - r.placement[axis],
+      boxSize: box[side],
+      drawnFrom: content[axis],
+      gridFrom: grid[axis],
+      from: source[axis],
+      size: source[side],
+      room: whole[side],
+      trimmed: r.crop === null,
+      times,
+      scalePercent: r.placement.scalePercent,
+    });
   };
-  const h = span(box.x, box.width, x, c.x, source.x, source.width);
-  const v = span(box.y, box.height, y, c.y, source.y, source.height);
+  const [h, v] = [along("width"), along("height")];
   const next = { ...r, crop: { x: h.start, y: v.start, width: h.length, height: v.length } };
   // An enhanced image can only be cropped at every 2nd to 16th of its pixels, so the box's own corner may be off.
-  return times === 1 ? placedAt(next, box.x, box.y) : keepPixelsStill(c, contentRect(image, next), next);
+  return times === 1 ? placedAt(next, box.x, box.y) : keepPixelsStill(image, r, next);
 }
 
 /** Removes the Crop; what it hid comes back around the visible pixels, which don't move. */
 export function uncropped(image: ImageInfo, r: Recipe): Recipe {
   if (!r.crop) return r;
-  const next = { ...r, crop: null };
-  return keepPixelsStill(contentRect(image, r), contentRect(image, next), next);
+  return keepPixelsStill(image, r, { ...r, crop: null });
 }
 
 export type Turn = "left" | "right" | "flipHorizontal" | "flipVertical";
