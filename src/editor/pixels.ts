@@ -1,7 +1,33 @@
 // The webview end of "RGBA over IPC" (spec 13.4): Rust sends the content at its drawn size as raw
 // straight RGBA; it goes into ImageData on a canvas that Konva draws. No PNG round trip.
+// It also decides which Recipe changes need new pixels.
 import { invoke } from "@tauri-apps/api/core";
+import type { OpenedImage } from "@/bindings/OpenedImage";
 import type { Recipe } from "@/bindings/Recipe";
+import { canTrim, type ImageInfo } from "./geometry";
+
+type Image = ImageInfo & Pick<OpenedImage, "id">;
+
+/**
+ * What of the Recipe changes pixels, but for the Scale: with only that different, a bitmap can be stretched.
+ * The output, Canvas and Placement don't, and Trim only when it cuts something (a Crop overrides it).
+ */
+export function shapeKey(image: Image, r: Recipe): string {
+  const { output: _output, canvas: _canvas, placement: _placement, ...rest } = r;
+  return JSON.stringify({ imageId: image.id, ...rest, trim: r.trim && !r.crop && canTrim(image, r) });
+}
+
+/** Only these fields need a new bitmap; moving the content or resizing the Canvas never does. */
+export const pixelKey = (image: Image, r: Recipe) => `${shapeKey(image, r)} ${r.placement.scalePercent}`;
+
+/**
+ * The Recipe to render while `wanted` is on screen. They differ during a drag: then it is the committed one,
+ * so a render still on the way isn't cancelled and the Size slider asks for its final Scale only on release.
+ * A drag that changes other pixels (the Frame slider) renders what it shows.
+ */
+export function renderTarget(image: Image, committed: Recipe, wanted: Recipe): Recipe {
+  return shapeKey(image, wanted) === shapeKey(image, committed) ? committed : wanted;
+}
 
 /** The error a job answers with when a newer request replaced it on the worker. */
 export const SUPERSEDED = "superseded";

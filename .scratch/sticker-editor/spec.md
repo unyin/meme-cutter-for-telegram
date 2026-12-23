@@ -98,7 +98,7 @@ The Suggestion is computed in Rust and returned as a Recipe. It is **not** re-ru
 
 Layout A (Apple Photos / Preview style) in Telegram-style dark colours with a blue accent. See the prototype. [TKT-9]
 
-**Rule for the whole UI** (user's global rule): no flicker and no layout jumps. The Canvas stays still while panels, tools or options change. Elements that update keep a fixed size; only their contents change.
+**Rule for the whole UI** (user's global rule): no flicker and no layout jumps. The Canvas stays still while panels, tools or options change. Elements that update keep a fixed size; only their contents change. Everything a click changes starts to change in the same frame. Controls, the padlock, the inspector and tooltips fade together over 150 ms, one number in `src/index.css`; the image changes at once. [TKT-56, user]
 
 ### 5.1 Top toolbar [TKT-9, TKT-10]
 
@@ -157,7 +157,7 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 - **No plain enlarging**: content is never drawn larger than its own pixels. The only way to enlarge is Enhance (6.8). Where Enhance is unavailable (Windows, Linux, macOS before 26), a small image stays at its own size inside the Canvas, with transparent space around it. That is still a valid Sticker. Windows and Linux developers can add their own upscaler through the helper contract (section 14).
 - The drawn width and height are whole pixels.
 - **Fit**: largest size up to 100% with nothing hanging off the Canvas. **Fill**: covers the Canvas with overflow hanging off, but never past 100%, so a small image may not cover it.
-- While the slider is dragged, Konva stretches the last bitmap as a draft; Rust's resized bitmap replaces it on release at the same size and position (no jump).
+- Whenever only the Scale changes (slider, typed sizes, Fit, Fill, Undo), Konva stretches the last bitmap at once, so the image changes in the same frame as the controls. Rust's resized bitmap then replaces it at the same size and position (no jump); while the slider is dragged, that waits for the release. [TKT-56, user]
 
 ### 6.3 Position and Snap [TKT-1, TKT-9]
 
@@ -301,7 +301,7 @@ Several at once share the line, joined with ' · '.
 
 - Every shortcut also appears in the app's menus.
 - No single-letter tool keys.
-- Accessibility: keyboard focus and ARIA roles from shadcn/ui (Radix), plus a text label (`aria-label` and tooltip) on every icon-only button (rotate, flip, undo, redo).
+- Accessibility: keyboard focus and ARIA roles from shadcn/ui (Radix), plus a text label (`aria-label` and tooltip) on every icon-only button (rotate, flip, undo, redo, zoom).
 
 ## 12. Platforms and distribution [TKT-5]
 
@@ -393,6 +393,7 @@ Standing rule: existing libraries first. Each piece below exists because no main
 | Fixed-height notice strip | ~30 | UI glue | TKT-10 |
 | Frame switching that keeps edits | ~25 | App-specific | TKT-10 |
 | Swift helper (Vision, VideoToolbox, Core Image glue, incl. transparency divide, text boxes, blank check, download) | ~135–235 | Existing wrappers (bgbgone, apple-vision) lack Enhance or need macOS 26 | TKT-4, TKT-8 |
+| Drawn symbols in `icons.ts` (Fit, Fill, side width/height, actual size), on Lucide's `createLucideIcon` | ~35 | Lucide has none of them, and the user preferred the drawn lock-button symbol to Tabler's | TKT-54, TKT-55 |
 
 | View zoom and pan (range, shortcuts, readout, Manual mode, wheel-number guess) | ~70 | Konva gives stage scale and position; the rules are app-specific | TKT-12 |
 | macOS scroll-phase monitor and forwarding | ~60 | No crate or JS library tells a wheel mouse from a trackpad; WebKit hides the phase. objc2-app-kit gives the bindings | TKT-12 |

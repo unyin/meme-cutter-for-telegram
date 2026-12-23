@@ -1,17 +1,19 @@
 // The Canvas area (spec 5.2, 13.3). Konva only places Rust's bitmap: whole-pixel positions, smoothing
 // off, so at 100% view zoom the preview is the export. The Stage always spans the whole middle and the
 // Canvas is centred in the part left of the inspector, so opening or closing the inspector moves nothing.
-import { type PointerEvent, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type PointerEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Konva from "konva";
 import { Layer, Line, Stage } from "react-konva";
+import type { OpenedImage } from "@/bindings/OpenedImage";
+import type { PixelRect } from "@/bindings/PixelRect";
 import type { Recipe } from "@/bindings/Recipe";
 import { Button } from "@/components/ui/button";
 import { Artwork } from "./Artwork";
 import { CropTool } from "./CropTool";
 import { Draggable, type Drag } from "./Draggable";
-import { axisOf, drawnRect, type Edge, placedAt, sideOf, STICKER_SIDE, withDraggedEdge } from "./geometry";
+import { axisOf, drawnRect, type Edge, placedAt, type Side, sideOf, STICKER_SIDE, withDraggedEdge } from "./geometry";
 import { openWithDialog } from "./import";
-import { renderRecipe } from "./pixels";
+import { pixelKey, renderRecipe, renderTarget, shapeKey } from "./pixels";
 import { useScroll } from "./scroll";
 import { NO_GUIDES, snapContent, snapEdge } from "./snap";
 import { cropOnScreen, shownRecipe, useEditor } from "./store";
@@ -25,44 +27,38 @@ const GUIDE = "#ff2d95";
 // The middle button pans the view, so it must not drag anything.
 Konva.dragButtons = [0];
 
-/** The Recipe fields that change pixels, but for the Scale: with only that different, a bitmap can be stretched. */
-function shapeKey(imageId: number, r: Recipe): string {
-  const { canvas: _canvas, placement: _placement, ...rest } = r;
-  return JSON.stringify({ imageId, ...rest });
-}
-
-/** Only these fields need a new bitmap; moving the content or resizing the Canvas never does. */
-const pixelKey = (imageId: number, r: Recipe) => `${shapeKey(imageId, r)} ${r.placement.scalePercent}`;
-
-/** A bitmap with the image and Recipe it was rendered from. */
-type Shown = { imageId: number; bitmap: HTMLCanvasElement; recipe: Recipe };
+/** A bitmap from Rust, with the keys it answers to. */
+type Rendered = { shape: string; pixels: string; bitmap: HTMLCanvasElement };
 
 /**
- * What to draw for `wanted`: the bitmap, and the Recipe that places it. Until new pixels arrive, the old
- * ones stay with the Canvas and Placement they were made for, so everything changes in one go: no flicker,
- * and never one image at another's size. Only while the Size slider is dragged, and until its final pixels
- * arrive, is the last bitmap stretched (spec 6.2).
+ * What is on screen: the bitmap, the Recipe that places it, where the content lies on the Canvas, and the
+ * `editing` and `lock` that say which handles it has.
  */
-function useBitmap(imageId: number, wanted: Recipe | null, dragging: boolean) {
+type Shown = { imageId: number; bitmap: HTMLCanvasElement; recipe: Recipe; content: PixelRect; exact: boolean; editing: boolean; lock: Side };
+
+/**
+ * What to draw for `wanted`; `exact` says the bitmap's pixels are that Recipe's. When only the Scale differs,
+ * the last bitmap is stretched at once and the new pixels replace it when they arrive (spec 6.2). Otherwise,
+ * until they arrive, what was last on screen stays as it was, so everything changes in one go: no flicker,
+ * no jump back, and never one image at another's size. `editing` and `lock` are kept with it, so the handles
+ * change together with the image.
+ */
+function useBitmap(image: OpenedImage | null, committed: Recipe | null, wanted: Recipe | null): Shown | null {
   const endApply = useEditor((s) => s.endApply);
   const setNotice = useEditor((s) => s.setNotice);
-  const [shown, setShown] = useState<Shown | null>(null);
-  const wasStretched = useRef(false);
+  const editing = useEditor((s) => s.phase === "editing");
+  const lock = useEditor((s) => s.lock);
+  const [rendered, setRendered] = useState<Rendered | null>(null);
+  const last = useRef<Shown | null>(null);
 
-  const key = wanted && pixelKey(imageId, wanted);
-  const exact = shown !== null && pixelKey(shown.imageId, shown.recipe) === key;
-  const sameShape = shown !== null && wanted !== null && shapeKey(shown.imageId, shown.recipe) === shapeKey(imageId, wanted);
-  const stretched = !exact && sameShape && (dragging || wasStretched.current);
-  useLayoutEffect(() => {
-    wasStretched.current = stretched;
-  });
-
-  const needed = exact || (stretched && dragging) ? null : key;
+  const target = image && committed && wanted && renderTarget(image, committed, wanted);
+  const key = image && target && pixelKey(image, target);
+  const needed = key === rendered?.pixels ? null : key;
   useEffect(() => {
-    if (!wanted || !needed) return;
+    if (!image || !target || !needed) return;
     let live = true;
-    renderRecipe(imageId, wanted)
-      .then((bitmap) => live && bitmap && setShown({ imageId, bitmap, recipe: wanted }))
+    renderRecipe(image.id, target)
+      .then((bitmap) => live && bitmap && setRendered({ shape: shapeKey(image, target), pixels: needed, bitmap }))
       .catch((e) => {
         setNotice({ kind: "error", text: String(e) });
         // No new pixels are coming, so an applied Crop box must not wait for them.
@@ -74,8 +70,23 @@ function useBitmap(imageId: number, wanted: Recipe | null, dragging: boolean) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-render only when pixels change
   }, [needed]);
 
-  if (!shown || !wanted) return null;
-  return { ...shown, recipe: exact || stretched ? wanted : shown.recipe, stretched, exact };
+  let shown: Shown | null = null;
+  if (image && wanted && rendered) {
+    const exact = rendered.pixels === pixelKey(image, wanted);
+    if (exact || rendered.shape === shapeKey(image, wanted)) {
+      const { bitmap } = rendered;
+      const { x, y } = wanted.placement;
+      const content = exact ? { x, y, width: bitmap.width, height: bitmap.height } : drawnRect(image, wanted);
+      shown = { imageId: image.id, bitmap, recipe: wanted, content, exact, editing, lock };
+    } else if (last.current) {
+      // Kept whole, rectangle too: the current image may be another one by now.
+      shown = { ...last.current, exact: false };
+    }
+  }
+  useLayoutEffect(() => {
+    last.current = shown;
+  });
+  return shown;
 }
 
 /** Keeps `viewport` in the store equal to the area's part left of the inspector. */
@@ -141,19 +152,17 @@ export function CanvasView() {
   const image = useEditor((s) => s.image);
   const wanted = useEditor(shownRecipe);
   const committed = useEditor((s) => s.recipe);
-  const dragging = useEditor((s) => s.draft !== null);
-  const editing = useEditor((s) => s.phase === "editing");
   const cropBox = useEditor((s) => s.cropBox);
   const appliedBox = useEditor((s) => s.appliedBox);
-  const lock = useEditor((s) => s.lock);
   const savedView = useEditor((s) => s.view);
   const viewport = useEditor((s) => s.viewport);
   const snapDistance = useEditor((s) => s.settings.snapDistance);
   const { preview, commitDraft } = useEditor.getState();
   const [guides, setGuides] = useState(NO_GUIDES);
 
-  const shown = useBitmap(image?.id ?? 0, wanted, dragging);
+  const shown = useBitmap(image, committed, wanted);
   const recipe = shown?.recipe ?? null;
+  const content = shown?.content ?? null;
   const pixelsCurrent = shown?.exact ?? false;
   const crop = cropOnScreen(cropBox, appliedBox, pixelsCurrent);
   // Once the cropped pixels are up, the applied box is done with: a later render must not bring it back.
@@ -162,12 +171,6 @@ export function CanvasView() {
   }, [appliedBox, pixelsCurrent]);
   const canvas = recipe?.canvas ?? null;
   const view = canvas && viewport.height > 0 ? (savedView ?? fitView(viewport, canvas)) : null;
-  // The bitmap still shown may belong to the previous image; its size is then the bitmap's own.
-  const content = useMemo(() => {
-    if (!shown || !image) return null;
-    const { x, y } = shown.recipe.placement;
-    return shown.stretched ? drawnRect(image, shown.recipe) : { x, y, width: shown.bitmap.width, height: shown.bitmap.height };
-  }, [shown, image]);
   const drawn = canvas && content && { canvas, centre: { x: content.x + content.width / 2, y: content.y + content.height / 2 } };
   useStillContent(shown && `${shown.imageId} ${shown.recipe.output}`, drawn, view);
 
@@ -207,7 +210,7 @@ export function CanvasView() {
   };
 
   const origin = view && canvas && canvasOrigin(view, viewport, canvas);
-  const edges: Edge[] = lock === "width" ? ["top", "bottom"] : ["left", "right"];
+  const edges: Edge[] = shown?.lock === "width" ? ["top", "bottom"] : ["left", "right"];
 
   return (
     // `clip`, not `hidden`: focusing a crop handle that hangs outside must not scroll the area.
@@ -215,14 +218,16 @@ export function CanvasView() {
       {shown && recipe && canvas && content && view && origin && (
         <>
           <Stage width={width} height={height} x={origin.x} y={origin.y} scaleX={view.zoom} scaleY={view.zoom}>
-            <Layer imageSmoothingEnabled={view.zoom < 1 || shown.stretched} listening={false}>
-              <Artwork canvas={canvas} content={content} bitmap={shown.bitmap} cropping={crop !== null} showOverhang={editing} zoom={view.zoom} />
+            {/* Hard pixels above 100% (spec 5.2), unless the bitmap really is drawn at another size. */}
+            <Layer imageSmoothingEnabled={view.zoom < 1 || content.width !== shown.bitmap.width || content.height !== shown.bitmap.height} listening={false}>
+              <Artwork canvas={canvas} content={content} bitmap={shown.bitmap} cropping={crop !== null} showOverhang={shown.editing} zoom={view.zoom} />
             </Layer>
-            <Layer>
-              {editing && !crop && (
+            {/* Dead while an older state is still on screen: a drag would act on the new Recipe, not the one shown. */}
+            <Layer listening={recipe === wanted}>
+              {shown.editing && !crop && (
                 <Draggable {...content} zoom={view.zoom} cursor="move" fill="transparent" onMove={moveContent} onEnd={endDrag} />
               )}
-              {editing && !crop && recipe.output === "sticker" && edges.map((edge) => {
+              {shown.editing && !crop && recipe.output === "sticker" && edges.map((edge) => {
                 const across = sideOf(edge) === "height";
                 const [w, h] = (across ? [44, 8] : [8, 44]).map((v) => v / view.zoom);
                 return (

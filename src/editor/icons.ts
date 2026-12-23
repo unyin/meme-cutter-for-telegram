@@ -1,4 +1,4 @@
-// The symbols no icon library has, drawn on Lucide's 24-unit grid so they match its icons (TKT-54).
+// The symbols Lucide lacks, drawn on its 24-unit grid so they match its icons (TKT-54, TKT-55).
 import { createLucideIcon } from "lucide-react";
 
 const canvas = { x: 3, y: 3, width: 18, height: 18, rx: 2 };

@@ -37,7 +37,8 @@ export function NumberBox({ label, value, onCommit, suffix, decimals = 0, readOn
       <Input
         aria-label={label}
         inputMode="decimal"
-        className={cn("h-7 px-2 pr-7 text-right text-sm tabular-nums", readOnly && "opacity-60")}
+        // Opacity joins the colours, so locking a side changes all of the box at one pace.
+        className={cn("h-7 px-2 pr-7 text-right text-sm tabular-nums transition-[color,background-color,border-color,opacity]", readOnly && "opacity-60")}
         value={text ?? shown}
         // Undo and Redo mean the typing only while there is some (commands.ts).
         data-typing={text === null ? undefined : ""}

@@ -88,7 +88,7 @@ function CanvasSection({ image, recipe }: SectionProps) {
           <Row key={side}>
             <RowLabel>
               {label}
-              {locked && <Lock className="size-3 text-foreground" aria-hidden />}
+              <Lock className={cn("size-3 text-foreground transition-opacity", !locked && "opacity-0")} aria-hidden />
             </RowLabel>
             <NumberBox
               label={`Canvas ${side}`}
@@ -302,14 +302,14 @@ export function Inspector() {
   return (
     <aside
       style={{ width: INSPECTOR_WIDTH }}
-      className={cn("absolute inset-y-0 right-0 flex flex-col overflow-y-auto border-l bg-card", !open && "invisible")}
-      aria-hidden={!open}
+      className={cn("absolute inset-y-0 right-0 flex flex-col overflow-y-auto border-l bg-card transition-[opacity,visibility]", !open && "invisible opacity-0")}
+      inert={!open}
     >
       {SECTIONS.map(({ title, Content }, i) => {
         // The Crop tool is finished with its own buttons first; nothing else can change under its box.
         const paused = cropping && title !== "Tools";
         return (
-          <div key={title} inert={paused} className={cn(paused && "opacity-50")}>
+          <div key={title} inert={paused} className={cn("transition-opacity", paused && "opacity-50")}>
             {i > 0 && <Separator />}
             <section className="flex min-h-16 flex-col gap-2 px-4 py-3">
               <h3 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{title}</h3>
