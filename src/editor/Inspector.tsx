@@ -1,7 +1,10 @@
 // The inspector (spec 5.4): one section per part of the Recipe. Nothing in it appears or disappears; what
 // doesn't apply is disabled, so the layout is the same for every image.
 import type { ReactNode } from "react";
-import { CaretsToAxisDashedHorizontal, CaretsToAxisDashedVertical, ChevronLeft, ChevronRight, RotateCcw, RotateCw } from "lucide-react";
+import {
+  CaretsToAxisDashedHorizontal, CaretsToAxisDashedVertical, ChevronLeft, ChevronRight, Crop, Crosshair, Lock, RotateCcw, RotateCw,
+  Shrink, Square,
+} from "lucide-react";
 import type { OpenedImage } from "@/bindings/OpenedImage";
 import type { Recipe } from "@/bindings/Recipe";
 import { Button } from "@/components/ui/button";
@@ -16,6 +19,7 @@ import {
   squareCanvas, STICKER_SIDE, type Turn, uncropped, withCanvasSide, withDrawnSide, withScale, withTrim, withTypedPosition,
 } from "./geometry";
 import { IconButton } from "./IconButton";
+import { FillIcon, FitIcon, SIDE_ICON } from "./icons";
 import { NumberBox } from "./NumberBox";
 import { shownRecipe, useEditor } from "./store";
 
@@ -24,12 +28,14 @@ type SectionProps = { image: OpenedImage; recipe: Recipe };
 const first = (v: number | readonly number[]) => (typeof v === "number" ? v : v[0]);
 
 const Row = ({ children }: { children: ReactNode }) => <div className="flex h-7 items-center gap-2">{children}</div>;
-const RowLabel = ({ children }: { children: ReactNode }) => <span className="w-14 text-xs text-muted-foreground">{children}</span>;
+const RowLabel = ({ children }: { children: ReactNode }) => (
+  <span className="flex w-14 items-center justify-between text-xs text-muted-foreground">{children}</span>
+);
 
 /** `sizing` is the button beside the side's box in the Size section. */
-const SIDES: { side: Side; label: string; sizing: { label: string; apply: typeof fitted } }[] = [
-  { side: "height", label: "Height", sizing: { label: "Fit", apply: fitted } },
-  { side: "width", label: "Width", sizing: { label: "Fill", apply: filled } },
+const SIDES: { side: Side; label: string; sizing: { label: string; Icon: typeof FitIcon; apply: typeof fitted } }[] = [
+  { side: "height", label: "Height", sizing: { label: "Fit", Icon: FitIcon, apply: fitted } },
+  { side: "width", label: "Width", sizing: { label: "Fill", Icon: FillIcon, apply: filled } },
 ];
 
 /** A still image shows the controls greyed out (spec 4.4). */
@@ -77,9 +83,13 @@ function CanvasSection({ image, recipe }: SectionProps) {
     <>
       {SIDES.map(({ side, label }) => {
         const locked = !fixed && lock === side;
+        const SideIcon = SIDE_ICON[side];
         return (
           <Row key={side}>
-            <RowLabel>{label}</RowLabel>
+            <RowLabel>
+              {label}
+              {locked && <Lock className="size-3 text-foreground" aria-hidden />}
+            </RowLabel>
             <NumberBox
               label={`Canvas ${side}`}
               className="w-24"
@@ -92,19 +102,21 @@ function CanvasSection({ image, recipe }: SectionProps) {
             <Toggle
               variant="outline"
               size="sm"
-              className="w-14 aria-pressed:border-primary"
+              className="w-19 aria-pressed:border-primary"
               aria-label={`Lock ${side} to 512 px`}
               pressed={locked}
               disabled={fixed}
               onPressedChange={() => lockSide(side)}
             >
               512
+              <SideIcon />
             </Toggle>
           </Row>
         );
       })}
       <Row>
         <Button variant="outline" size="sm" disabled={fixed || (width === STICKER_SIDE && height === STICKER_SIDE)} onClick={() => commit((r) => squareCanvas(image, r))}>
+          <Square />
           512×512
         </Button>
         <Button
@@ -114,6 +126,7 @@ function CanvasSection({ image, recipe }: SectionProps) {
           disabled={!shrunkToContent(image, recipe, lock)}
           onClick={() => commit((r) => shrunkToContent(image, r, lock) ?? r)}
         >
+          <Shrink />
           Shrink canvas to image
         </Button>
       </Row>
@@ -159,6 +172,7 @@ function SizeSection({ image, recipe }: SectionProps) {
             onCommit={(px) => commit((r) => withDrawnSide(image, r, side, px))}
           />
           <Button variant="outline" size="sm" className="ml-auto w-24" onClick={() => commit((r) => sizing.apply(image, r))}>
+            <sizing.Icon />
             {sizing.label}
           </Button>
         </Row>
@@ -186,6 +200,7 @@ function PositionSection({ image, recipe }: SectionProps) {
         <span className="text-xs text-muted-foreground">Y</span>
         <NumberBox label="Y" className="w-20" suffix="px" value={y} onCommit={(v) => commit((r) => withTypedPosition(image, r, "height", v))} />
         <Button variant="outline" size="sm" className="ml-auto" onClick={() => commit((r) => centred(image, r))}>
+          <Crosshair />
           Center
         </Button>
       </Row>
@@ -248,7 +263,7 @@ function ToolsSection({ image, recipe }: SectionProps) {
           </>
         ) : (
           <>
-            <Button size="sm" variant="outline" className="w-20" onClick={openCrop}>Crop…</Button>
+            <Button size="sm" variant="outline" className="w-20" onClick={openCrop}><Crop />Crop…</Button>
             <Button size="sm" variant="outline" className="w-24" disabled={!recipe.crop} onClick={() => commit((r) => uncropped(image, r))}>
               Reset crop
             </Button>

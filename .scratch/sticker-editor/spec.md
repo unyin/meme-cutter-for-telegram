@@ -130,8 +130,8 @@ File name · **Sticker / Pack Icon** switch · fixed-size **Undo / Redo** button
 Sections, top to bottom:
 
 1. **Frame** (animated files; space reserved always) — section 4.4.
-2. **Canvas** — rows `Height [box] [512]`, `Width [box] [512]`, `[512×512] [Shrink canvas to image]`. Pack Icon: fixed 100×100, controls disabled.
-3. **Size** — slider, Scale % box, drawn Height and Width boxes (both always shown, each editable, keeps proportions), **Fit**, **Fill**.
+2. **Canvas** — rows `Height [box] [512]`, `Width [box] [512]`, `[512×512] [Shrink canvas to image]`. A small padlock stands between the label and the box of the side that is locked; its space is always reserved. The 512 buttons carry a rectangle with a two-way arrow along its longer side (on the left for Height, on top for Width), 512×512 a square. [TKT-54, user] Pack Icon: fixed 100×100, controls disabled.
+3. **Size** — slider, Scale % box, drawn Height and Width boxes (both always shown, each editable, keeps proportions), **Fit**, **Fill**, each with its icon (a frame partly filled, a frame filled). [TKT-54, user]
 4. **Enhance** — row 1: 'Enhance' with a toggle switch. Row 2: four fixed-size segmented buttons **2× 4× 8× 16×**; the suggested factor is preselected and marked with a small dot; unavailable factors are greyed with the reason as a tooltip. Present with the same height on every OS (section 6.8). [TKT-12]
 5. **Position** — X, Y, **Center**, Overhang readout clockwise `T R B L` in px (amber when above 0).
 6. **Tools** — Trim; Remove background + **Keep text** checkbox + **Edge** slider; **Crop…** / **Reset crop**; four fixed-size icon buttons Rotate left, Rotate right, Flip horizontal, Flip vertical.

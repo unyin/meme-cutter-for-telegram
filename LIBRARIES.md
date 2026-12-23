@@ -33,7 +33,7 @@ Every third-party library, model and platform framework the app uses, with its l
 | Base UI (`@base-ui/react`) | 1.10.0 | MIT | No | Headless primitives under the shadcn/ui components | `src/components/ui/` | n/a (already permissive) |
 | Tailwind CSS (`tailwindcss`, `@tailwindcss/vite`) + tw-animate-css (`tw-animate-css`) | 4.3.5 / 1.5.0 | MIT | No | Styling | `src/index.css`, every component | n/a (already permissive) |
 | class-variance-authority (`class-variance-authority`) + cn (`cn`) | 0.7.1 / 0.5.2 | Apache-2.0 / MIT | No | Component variants and class merging (shadcn/ui helpers) | `src/components/ui/`, `src/lib/utils.ts` | n/a (already permissive) |
-| Lucide icons (`lucide-react`) | 1.94.0 | ISC | No | Toolbar and inspector icons | `src/editor/Shell.tsx`, `Inspector.tsx` | n/a (already permissive) |
+| Lucide icons (`lucide-react`) | 1.94.0 | ISC | No | Toolbar and inspector icons | `src/editor/Shell.tsx`, `Inspector.tsx`, `icons.ts` | n/a (already permissive) |
 | Geist font (`@fontsource-variable/geist`) | 5.3.1 | OFL-1.1 | No (the OFL covers the font files only, not the app) | UI font | `src/index.css` | n/a |
 | @napi-rs/canvas (`@napi-rs/canvas`) | 1.2.1 | MIT | No | Tests only (not shipped): lets Konva draw without a browser, to compare the preview with Rust's output | `src/editor/artwork.test.ts` | n/a |
 | Vite (`vite`, `@vitejs/plugin-react`) + TypeScript (`typescript`) | 8.4.5 / 6.3.1 / 6.0.3 | MIT / MIT / Apache-2.0 | No | Build tooling only (not shipped) | `vite.config.ts`, `tsconfig.json` | n/a |
