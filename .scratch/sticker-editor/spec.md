@@ -449,4 +449,5 @@ Recorded, not designed.
 - A unified sticker manager that this tool becomes part of.
 - Flatpak packaging.
 - A paint brush to restore or erase parts of a Remove background cut-out (v1 has the Edge slider only).
+- Remove background: when Vision finds no subject even with the margin, ask again for overlapping parts of the picture. In frame 6 of the test animation the left half alone gives the subject that the whole frame doesn't; whether parts give false subjects elsewhere is untested. [TKT-41]
 - Update notice or auto-update (tauri-plugin-updater with a free update-signing key).

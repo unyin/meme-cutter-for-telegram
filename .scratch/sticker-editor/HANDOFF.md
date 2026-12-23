@@ -6,10 +6,12 @@ The user's own look over the interface is done too: icons and lock symbols (TKT-
 
 Save (TKT-36) is completed: `review-cycle` converged, and the user's hand test passed, with a Sticker and a Pack Icon uploaded to @stickers.
 
+macOS tools (TKT-41) is completed: Remove background, Keep text, Edge and Enhance, each round through `review-cycle` to convergence, and the user's hand test passed (2026-12-23). Known limits, accepted: Vision sees no subject in some pictures, such as frame 6 of the test set's `animated.gif` (cropping to the part with the subject first helps); Crop then Reset crop is 1 px off in about 0.2% of random cases, nearly all slivers.
+
 ## Start the next session here
 
 1. Run the `session-start` skill: it handles the board, checks these notes against git and Trekker, and briefs the user on the next ticket.
-2. `trekker ready`: pick the ticket the user names, else the lowest id. **TKT-41** (macOS tools) is next (read its comments first: `shapeKey` must change with Remove background); skip TKT-53 (mouse test) until the user has their mouse. Completed: TKT-36 (Save), TKT-29 (Editor), TKT-23 (Import), TKT-13 (8×/16× stay as two Apple passes, divide once after both; spec 6.8) and TKT-17 (Skeleton).
+2. `trekker ready`: pick the ticket the user names, else the lowest id. **TKT-57** (small UI fixes from the user) is next, before **TKT-47** (Release); skip TKT-53 (mouse test) until the user has their mouse. Completed: TKT-41 (macOS tools), TKT-36 (Save), TKT-29 (Editor), TKT-23 (Import), TKT-13 (8×/16× stay as two Apple passes, divide once after both; spec 6.8) and TKT-17 (Skeleton).
 3. `trekker task update TKT-n -s in_progress`, then read the ticket (`trekker task show`, `trekker subtask list`, `trekker comment list`) and the spec sections it names.
 
 ## The app (from TKT-17)
@@ -41,8 +43,8 @@ Save (TKT-36) is completed: `review-cycle` converged, and the user's hand test p
   | TKT-23 | Import (completed) | TKT-17 |
   | TKT-29 | Editor (completed) | TKT-23 |
   | TKT-36 | Save (completed) | TKT-29 |
-  | TKT-41 | macOS tools | TKT-29, TKT-13 |
-  | TKT-47 | Release | TKT-36, TKT-41 |
+  | TKT-41 | macOS tools (completed) | TKT-29, TKT-13 |
+  | TKT-47 | Release | TKT-36, TKT-41, TKT-57 |
 
   Subtasks share the TKT number sequence, which is why the milestone numbers jump.
 - **Planning history**: epic `MAP-1` (completed), tickets TKT-1 to TKT-12. Every decision is already in the spec; read a ticket's comments only to learn *why* something was decided.
