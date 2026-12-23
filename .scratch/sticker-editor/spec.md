@@ -195,14 +195,14 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 
 ### 6.7 Remove background (macOS 14+) [TKT-4, TKT-8]
 
-- Apple Vision subject lifting through the helper (section 14). All subjects found are kept. When it finds none, the helper asks again with a black margin of a tenth of the longest side around the picture: Vision misses subjects in some frames that it finds in the next, and with the margin it found them in frames 2 to 5 of the test animation, and nothing false in the pictures without a subject. A second answer that keeps the whole picture counts as none. [TKT-41, user]
+- Apple Vision subject lifting through the helper (section 14). All subjects found are kept. When it finds none, the helper asks again with a black margin of a tenth of the longest side around the picture: Vision misses subjects in some frames that it finds in the next, and with the margin it found them in frames 2 to 5 of the test animation, and nothing false in the pictures without a subject. A second answer that keeps the whole picture counts as none. [TKT-41, user] If that finds nothing either, it asks about overlapping parts of the picture, each about two thirds of the shorter side (at most 6 × 2; longer ones along a very long side; none for a picture whose shorter side is under 96 px), and joins the answers, for subjects too small for Vision to notice in the whole. A subject cut through by a part's border is left out. Known limits: coloured shapes such as chat bubbles or chart bars can be taken for subjects, and of several small photos some can be left out. There is no sensitivity setting, because Vision's confidence can be as low for real small photos as for such shapes. [TKT-58, user]
 - Cut-outs of one image lie on one grid of whole Canvas pixels: each side is rounded by itself, so switching Keep text, Edge or the tool, in any order, moves nothing. The grid turns with the image, so turns and flips keep the size. [TKT-41, user]
 - **No subject**: turning Remove background on in a still image then changes nothing, and the note says why. In an animation it goes on all the same, so that the frames that do have a subject are cut. [TKT-41, user] Once it is on, a change (frame, Crop, turn, …) whose result has no subject keeps it on: that image is shown uncut, with the note, and a later one with a subject is cut again. Each frame is cut to its own box, so while it is on, changing the frame moves the Placement to keep the visible pixels still (4.4). [TKT-41]
 - **Keep text** checkbox, checked by default: Vision text-line boxes (accurate recogniser) are added to the subject mask, so captions survive, each line with its own background as a box.
   - While Remove background is on, toggling the checkbox cuts out again at once and is one undo step. While it is off, it runs nothing, is not an undo step, and is what turning Remove background on will take. [TKT-41, user]
   - The value is a field of the Remove background step in the Recipe; the checkbox shows it, after Undo as well.
 - Notices: 'No subject found' (a normal result, e.g. screenshot memes); 'Preparing text recognition (first time only)', shown once a run takes 3 s, longer than any warm one (the first run took 30–53 s; an update of the helper at the same path stayed fast, 0.4 s [TKT-42]).
-- About 0.15 s per run once warm, also when it asks twice.
+- About 0.15 s per run once warm, also when it asks twice; up to about 0.3 s when it asks for parts.
 - **Edge** slider, 0–3 px, default 0 [TKT-12]: shrinks the cut-out edge by N px and softens it over the same width, to remove halos. Done in Rust on the alpha channel (imageproc erode and blur) right after Remove background, so moving it never re-runs the helper. A Recipe field of the Remove background step; one undo step on release. Fixed size; disabled while Remove background is off.
 
 ### 6.8 Enhance (macOS 26+) [TKT-1, TKT-4, TKT-8]
@@ -405,7 +405,7 @@ Standing rule: existing libraries first. Each piece below exists because no main
 | Wrong-extension check | ~10 | Compare sniffed format to extension | TKT-10 |
 | Fixed-height notice strip | ~30 | UI glue | TKT-10 |
 | Frame switching that keeps edits | ~25 | App-specific | TKT-10 |
-| Swift helper (Vision, VideoToolbox, Core Image glue, incl. transparency divide, text boxes, blank check, download) | ~135–235 | Existing wrappers (bgbgone, apple-vision) lack Enhance or need macOS 26 | TKT-4, TKT-8 |
+| Swift helper (Vision, VideoToolbox, Core Image glue, incl. transparency divide, text boxes, blank check, download, asking again with a margin and for parts) | ~355 | Existing wrappers (bgbgone, apple-vision) lack Enhance or need macOS 26 | TKT-4, TKT-8 |
 | Drawn symbols in `icons.ts` (Fit, Fill, side width/height, actual size), on Lucide's `createLucideIcon` | ~35 | Lucide has none of them, and the user preferred the drawn lock-button symbol to Tabler's | TKT-54, TKT-55 |
 | View zoom and pan (range, shortcuts, readout, Manual mode, wheel-number guess) | ~70 | Konva gives stage scale and position; the rules are app-specific | TKT-12 |
 | macOS scroll-phase monitor and forwarding | ~60 | No crate or JS library tells a wheel mouse from a trackpad; WebKit hides the phase. objc2-app-kit gives the bindings | TKT-12 |
@@ -449,5 +449,4 @@ Recorded, not designed.
 - A unified sticker manager that this tool becomes part of.
 - Flatpak packaging.
 - A paint brush to restore or erase parts of a Remove background cut-out (v1 has the Edge slider only).
-- Remove background: when Vision finds no subject even with the margin, ask again for overlapping parts of the picture. In frame 6 of the test animation the left half alone gives the subject that the whole frame doesn't; whether parts give false subjects elsewhere is untested. [TKT-41]
 - Update notice or auto-update (tauri-plugin-updater with a free update-signing key).

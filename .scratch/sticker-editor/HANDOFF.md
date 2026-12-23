@@ -6,7 +6,7 @@ The user's own look over the interface is done too: icons and lock symbols (TKT-
 
 Save (TKT-36) is completed: `review-cycle` converged, and the user's hand test passed, with a Sticker and a Pack Icon uploaded to @stickers.
 
-macOS tools (TKT-41) is completed: Remove background, Keep text, Edge and Enhance, each round through `review-cycle` to convergence, and the user's hand test passed (2026-12-23). Known limits, accepted: Vision sees no subject in some pictures, such as frame 6 of the test set's `animated.gif` (cropping to the part with the subject first helps); Crop then Reset crop is 1 px off in about 0.2% of random cases, nearly all slivers.
+macOS tools (TKT-41) is completed: Remove background, Keep text, Edge and Enhance, each round through `review-cycle` to convergence, and the user's hand test passed (2026-12-23). Known limits, accepted: those of Remove background in spec 6.7; Crop then Reset crop is 1 px off in about 0.2% of random cases, nearly all slivers.
 
 ## Start the next session here
 

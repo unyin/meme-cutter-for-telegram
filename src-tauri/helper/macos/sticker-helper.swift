@@ -54,23 +54,77 @@ func masked(_ image: CIImage, by mask: CIImage) -> CIImage {
 
 // MARK: Remove background (spec 6.7)
 
-/// The mask of the subjects Vision finds, and how many; `nil` when there are none or, with a margin,
-/// when it takes the whole picture for one.
-func subjects(in image: CIImage, margin: CGFloat) throws -> (mask: CIImage, count: Int)? {
+typealias Subjects = (mask: CIImage, count: Int)
+
+/// What Vision finds in `image`, whose corner is at 0, 0: the numbers of the subjects, and the mask of any of them.
+func lift(from image: CIImage) throws -> (subjects: IndexSet, mask: (IndexSet) throws -> CIImage)? {
+    let vision = VNImageRequestHandler(ciImage: image)
+    let request = VNGenerateForegroundInstanceMaskRequest()
+    try vision.perform([request])
+    guard let found = request.results?.first, !found.allInstances.isEmpty else { return nil }
+    return (found.allInstances, { subjects in
+        CIImage(cvPixelBuffer: try found.generateScaledMaskForImage(forInstances: subjects, from: vision), options: [.colorSpace: NSNull()])
+    })
+}
+
+/// The subjects Vision finds; `nil` when there are none or, with a margin, when it takes the whole picture for one.
+func subjects(in image: CIImage, margin: CGFloat) throws -> Subjects? {
     var framed = image
     if margin > 0 {
         let black = CIImage(color: .black).cropped(to: image.extent.insetBy(dx: -margin, dy: -margin))
         framed = image.composited(over: black).transformed(by: CGAffineTransform(translationX: margin, y: margin))
     }
-    let vision = VNImageRequestHandler(ciImage: framed)
-    let request = VNGenerateForegroundInstanceMaskRequest()
-    try vision.perform([request])
-    guard let found = request.results?.first, !found.allInstances.isEmpty else { return nil }
-    let buffer = try found.generateScaledMaskForImage(forInstances: found.allInstances, from: vision)
-    let mask = CIImage(cvPixelBuffer: buffer, options: [.colorSpace: NSNull()])
+    guard let found = try lift(from: framed) else { return nil }
+    let mask = try found.mask(found.subjects)
         .transformed(by: CGAffineTransform(translationX: -margin, y: -margin)).cropped(to: image.extent)
     if margin > 0 && share(of: mask) > 0.98 { return nil }
-    return (mask, found.allInstances.count)
+    return (mask, found.subjects.count)
+}
+
+/// The same for subjects that are too small a part of the picture for Vision to notice: it is asked about parts of
+/// it. A subject that a part's border cuts through is left to the part that holds all of it.
+func smallSubjects(in image: CIImage) throws -> Subjects? {
+    var mask = CIImage(color: .black).cropped(to: image.extent)
+    var count = 0
+    for part in parts(of: image.extent) {
+        let toCorner = CGAffineTransform(translationX: -part.minX, y: -part.minY)
+        guard let found = try lift(from: image.cropped(to: part).transformed(by: toCorner)) else { continue }
+        for number in found.subjects {
+            let subject = try found.mask([number]).transformed(by: toCorner.inverted())
+            if isCut(subject, by: part, in: image.extent) { continue }
+            mask = subject.applyingFilter("CIMaximumCompositing", parameters: [kCIInputBackgroundImageKey: mask])
+            count += 1
+        }
+    }
+    return count > 0 ? (mask.cropped(to: image.extent), count) : nil
+}
+
+/// Parts of a picture, each half over the next: about two thirds of its shorter side wide and high, 2 along that side
+/// and 2 to 6 along the other, where they get longer rather than more. None for a picture under 96 px, whose parts
+/// would be too small to show anything.
+func parts(of picture: CGRect) -> [CGRect] {
+    let short = min(picture.width, picture.height)
+    guard short >= 96 else { return [] }
+    let halves = { (side: CGFloat) in min(7, (3 * side / short).rounded()) }
+    let (columns, rows) = (halves(picture.width), halves(picture.height))
+    let half = CGSize(width: picture.width / columns, height: picture.height / rows)
+    return (0..<Int(rows) - 1).flatMap { row in
+        (0..<Int(columns) - 1).map { column in
+            CGRect(x: CGFloat(column) * half.width, y: CGFloat(row) * half.height, width: 2 * half.width, height: 2 * half.height)
+                .integral.intersection(picture)
+        }
+    }
+}
+
+/// Whether a subject reaches a border of `part` that isn't the picture's own.
+func isCut(_ subject: CIImage, by part: CGRect, in whole: CGRect) -> Bool {
+    let borders = [
+        (part.minX > whole.minX, CGRect(x: part.minX, y: part.minY, width: 1, height: part.height)),
+        (part.maxX < whole.maxX, CGRect(x: part.maxX - 1, y: part.minY, width: 1, height: part.height)),
+        (part.minY > whole.minY, CGRect(x: part.minX, y: part.minY, width: part.width, height: 1)),
+        (part.maxY < whole.maxY, CGRect(x: part.minX, y: part.maxY - 1, width: part.width, height: 1)),
+    ]
+    return borders.contains { inside, line in inside && share(of: subject.cropped(to: line)) > 0 }
 }
 
 /// How much of a mask is white, 0 to 1.
@@ -99,7 +153,8 @@ func removeBackground(from input: String, to output: String, keepText: Bool) -> 
         // Vision misses subjects in some pictures that it finds once there is black around them. A tenth of the
         // longest side works best: other widths and lighter margins find less, or take the whole picture for a subject.
         let margin = (max(tagged.extent.width, tagged.extent.height) / 10).rounded()
-        guard let found = try subjects(in: tagged, margin: 0) ?? subjects(in: tagged, margin: margin) else { finish(["subjects": 0]) }
+        guard let found = try subjects(in: tagged, margin: 0) ?? subjects(in: tagged, margin: margin) ?? smallSubjects(in: tagged)
+        else { finish(["subjects": 0]) }
         (mask, count) = found
         if keepText { try VNImageRequestHandler(ciImage: tagged).perform([text]) }
     } catch {

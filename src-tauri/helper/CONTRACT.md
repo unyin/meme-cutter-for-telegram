@@ -35,7 +35,7 @@ What this computer can do. Run once at startup, so it must be quick and must not
 Makes everything but the subjects transparent. The size and the colours of what stays don't change, and transparency already in the image stays. With `--keep-text`, each line of text also stays, as a box with its own background.
 
 - Done: `{"subjects":1,"textLines":3}`
-- Vision misses some subjects at first, so the macOS helper asks it a second time with a black margin around the picture.
+- Vision misses some subjects at first, so the macOS helper asks it a second time with a black margin around the picture, and then for overlapping parts of it. A subject found in two parts counts twice in `subjects`; the app only checks whether it is 0.
 - No subject found: `{"subjects":0}`, exit code 0, and no file is written. This is a normal answer, not a failure.
 
 ## `enhance --in <png> --out <png> --factor 2|4|8|16`
