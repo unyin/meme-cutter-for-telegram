@@ -142,8 +142,8 @@ async fn encode_file(worker: State<'_, Worker>, files: State<'_, Files>, image_i
 }
 
 #[tauri::command]
-fn save_folder(app: AppHandle) -> Result<String, String> {
-    settings::save_folder(&app).map(|folder| folder.to_string_lossy().into_owned())
+fn save_folder(app: AppHandle, source: State<'_, SourceFile>) -> Result<String, String> {
+    settings::save_folder(&app, source.0.lock().unwrap().as_deref()).map(|folder| folder.to_string_lossy().into_owned())
 }
 
 /// What to save, and where. `name` has no extension: it follows the format, so the two always match.

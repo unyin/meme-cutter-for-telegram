@@ -1,7 +1,7 @@
 //! Settings kept between launches (spec 10), in a JSON file in the app's config folder.
 //! There is no Settings window: they are changed in the View menu (`menu.rs`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::de::DeserializeOwned;
@@ -71,14 +71,37 @@ pub fn save(app: &AppHandle, settings: Settings) -> Result<(), String> {
     Ok(())
 }
 
-/// Where the Save dialog starts: the folder last saved in, or Downloads when there is none or it is gone.
-pub fn save_folder(app: &AppHandle) -> Result<PathBuf, String> {
+/// Where the Save dialog starts: the folder last saved in, else the one the Source Image came from, else
+/// Downloads (a pasted image has no folder). A folder that is gone is skipped.
+pub fn save_folder(app: &AppHandle, source: Option<&Path>) -> Result<PathBuf, String> {
     let last = store(app).ok().and_then(|store| store.get(SAVE_FOLDER));
-    let last = last.and_then(|folder| folder.as_str().map(PathBuf::from)).filter(|folder| folder.is_dir());
-    last.map_or_else(|| app.path().download_dir().or_else(|_| app.path().home_dir()).map_err(|e| e.to_string()), Ok)
+    let last = last.as_ref().and_then(|folder| folder.as_str()).map(Path::new);
+    first_folder([last, source.and_then(Path::parent)])
+        .map_or_else(|| app.path().download_dir().or_else(|_| app.path().home_dir()).map_err(|e| e.to_string()), Ok)
+}
+
+/// The first of these that is still there.
+fn first_folder(folders: [Option<&Path>; 2]) -> Option<PathBuf> {
+    folders.into_iter().flatten().find(|folder| folder.is_dir()).map(Path::to_path_buf)
 }
 
 pub fn set_save_folder(app: &AppHandle, folder: &str) -> Result<(), String> {
     store(app)?.set(SAVE_FOLDER, folder);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_folder_comes_first_then_the_sources_and_a_missing_one_is_skipped() {
+        let (last, source) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let gone = last.path().join("gone");
+        let (last, source) = (Some(last.path()), Some(source.path()));
+        assert_eq!(first_folder([last, source]).as_deref(), last);
+        assert_eq!(first_folder([None, source]).as_deref(), source);
+        assert_eq!(first_folder([Some(&gone), source]).as_deref(), source);
+        assert_eq!(first_folder([Some(&gone), None]), None);
+    }
 }

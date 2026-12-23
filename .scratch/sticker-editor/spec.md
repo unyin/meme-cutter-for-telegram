@@ -267,7 +267,7 @@ Several at once share the line, joined with ' · '.
 - **Two fixed-size cards, WebP and PNG**, side by side. WebP is selected by default. Both are encoded in parallel when the dialog opens; each card shows a spinner in place of its size until known. Switching format never changes the dialog's size. The WebP card shows 'Lossless' or 'Lossy, quality N'.
 - **PNG card disabled** when lossless PNG doesn't fit: 'Too large for Telegram (N KB, max 512 KB). Save as WebP.' Lossy WebP always fits, so both cards are never disabled at once.
 - Editable **file name**; default `<original name>.webp` / `.png` ('Pasted image' for a paste). The box edits only the name: the extension is shown after it and always follows the chosen card, so WebP data can never be saved as `.png`. [TKT-12]
-- **Folder** row with **Choose…** (native folder picker via tauri-plugin-dialog). Starts in the last-used folder; in Downloads the first time, or when that folder is gone. [TKT-36]
+- **Folder** row with **Choose…** (native folder picker via tauri-plugin-dialog). Starts in the last-used folder; the first time, or when that folder is gone, in the Source Image's folder; in Downloads for a pasted image, or when that folder is gone too. [TKT-36, user]
 - **Amber warning** with per-edge counts when content hangs past the Canvas. Warns, never blocks.
 - Never overwrites the Source Image: the dialog stays open and says so. Any other file of that name is replaced only after 'Replace the file?'. [TKT-36]
 - Everything behind the dialog is out of reach while it is open: no import, no menu command. Cmd+Z means the typing in the name box. [TKT-36]
