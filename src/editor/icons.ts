@@ -4,7 +4,6 @@ import { createLucideIcon } from "lucide-react";
 const canvas = { x: 3, y: 3, width: 18, height: 18, rx: 2 };
 const solid = { fill: "currentColor", stroke: "none" };
 
-// If these two don't work out, the user's second choice is Lucide's Minimize for Fit and Maximize for Fill.
 /** The image inside the Canvas, touching two sides. */
 export const FitIcon = createLucideIcon("fit", [
   ["rect", { ...canvas, key: "canvas" }],

@@ -2,16 +2,18 @@
 
 Last session: 2026-12-23. The probe (TKT-13) and the app skeleton (TKT-17) are completed. Import (TKT-23) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed. The Editor (TKT-29) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed, except the mouse wheel and middle button, which wait for the user's mouse (TKT-53, from the week of 2026-12-28).
 
-The user's own look over the interface is done too: icons and lock symbols (TKT-54), zoom buttons and no Confirm button (TKT-55), one shared fade and no lag (TKT-56). All three went through `review-cycle` (3 rounds) and the user's hand test passed. The user may later swap the Fit and Fill icons for Lucide's `Minimize` and `Maximize` (note in `icons.ts`).
+The user's own look over the interface is done too: icons and lock symbols (TKT-54), zoom buttons and no Confirm button (TKT-55), one shared fade and no lag (TKT-56). All three went through `review-cycle` (3 rounds) and the user's hand test passed.
 
 Save (TKT-36) is completed: `review-cycle` converged, and the user's hand test passed, with a Sticker and a Pack Icon uploaded to @stickers.
 
 macOS tools (TKT-41) is completed: Remove background, Keep text, Edge and Enhance, each round through `review-cycle` to convergence, and the user's hand test passed (2026-12-23). Known limits, accepted: those of Remove background in spec 6.7; Crop then Reset crop is 1 px off in about 0.2% of random cases, nearly all slivers.
 
+After that, from the user's own use: Remove background finds small subjects by asking for parts of the picture (TKT-58), and small UI fixes (TKT-57: Edge as four joined buttons, remembered while the tool is off; Fit and Fill icons aligned, Fill with its final icon; slider rows clickable over their full height). Both reviewed to convergence and passed by the user on 2026-12-23.
+
 ## Start the next session here
 
 1. Run the `session-start` skill: it handles the board, checks these notes against git and Trekker, and briefs the user on the next ticket.
-2. `trekker ready`: pick the ticket the user names, else the lowest id. **TKT-57** (small UI fixes from the user) is next, before **TKT-47** (Release); skip TKT-53 (mouse test) until the user has their mouse. Completed: TKT-41 (macOS tools), TKT-36 (Save), TKT-29 (Editor), TKT-23 (Import), TKT-13 (8×/16× stay as two Apple passes, divide once after both; spec 6.8) and TKT-17 (Skeleton).
+2. `trekker ready`: pick the ticket the user names, else the lowest id. **TKT-47** (Release) is next: read its comments first, and it needs the user's go-ahead to push; skip TKT-53 (mouse test) until the user has their mouse. Completed: TKT-57 (UI fixes), TKT-58 (small subjects), TKT-41 (macOS tools), TKT-36 (Save), TKT-29 (Editor), TKT-23 (Import), TKT-13 (8×/16× stay as two Apple passes, divide once after both; spec 6.8) and TKT-17 (Skeleton).
 3. `trekker task update TKT-n -s in_progress`, then read the ticket (`trekker task show`, `trekker subtask list`, `trekker comment list`) and the spec sections it names.
 
 ## The app (from TKT-17)
