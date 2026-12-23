@@ -6,7 +6,8 @@ mock.module("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 mock.module("@tauri-apps/api/webview", () => ({ getCurrentWebview: () => ({}) }));
 mock.module("@tauri-apps/plugin-dialog", () => ({ open: async () => null, confirm: async () => false }));
 
-const { onKeyDown, turn, undoOrRedo } = await import("./commands");
+const { onKeyDown, onMenu, save, turn, undoOrRedo } = await import("./commands");
+const { openWithDialog } = await import("./import");
 const { labelWheel, zooms } = await import("./scroll");
 const { useEditor } = await import("./store");
 
@@ -21,9 +22,10 @@ const press = (key: string, more: Partial<KeyboardEvent> = {}) => {
 };
 
 globalThis.Element ??= class {} as typeof Element;
+globalThis.HTMLElement ??= class {} as typeof HTMLElement;
 
 beforeEach(() => {
-  useEditor.setState({ draft: null, cropBox: null, loading: false });
+  useEditor.setState({ draft: null, cropBox: null, loading: false, saveOpen: false });
   now().openImage(image);
 });
 
@@ -71,6 +73,51 @@ test("Undo means the typing only while something is typed in a box", () => {
   focus(false);
   undoOrRedo("undo");
   expect([typed, now().recipe?.orientation.quarterTurns]).toEqual([["undo"], 0]);
+  globalThis.document = real;
+});
+
+test("behind the Save dialog nothing changes the image", () => {
+  now().adjust();
+  now().commit((r) => ({ ...r, frame: 1 }));
+  now().openSave();
+  expect(now().saveOpen).toBe(true);
+  const before = now().recipe;
+  press("ArrowRight");
+  onMenu("rotateLeft");
+  const real = globalThis.document;
+  globalThis.document = { activeElement: null } as unknown as Document;
+  onMenu("undo");
+  globalThis.document = real;
+  expect(now().recipe).toBe(before);
+  now().closeSave();
+  onMenu("rotateLeft");
+  expect(now().recipe?.orientation.quarterTurns).toBe(3);
+});
+
+test("Save doesn't open during a Crop or a drag, and a new image closes it", () => {
+  now().openCrop();
+  now().openSave();
+  expect(now().saveOpen).toBe(false);
+  now().cancelCrop();
+  now().preview((r) => ({ ...r, frame: 1 }));
+  now().openSave();
+  expect(now().saveOpen).toBe(false);
+  now().commitDraft();
+  now().openSave();
+  expect(now().saveOpen).toBe(true);
+  now().openImage(image);
+  expect(now().saveOpen).toBe(false);
+});
+
+test("Save doesn't open while an import is under way, its file picker included", async () => {
+  const real = globalThis.document;
+  globalThis.document = { activeElement: null } as unknown as Document;
+  const picking = openWithDialog();
+  save();
+  expect(now().saveOpen).toBe(false);
+  await picking;
+  save();
+  expect(now().saveOpen).toBe(true);
   globalThis.document = real;
 });
 

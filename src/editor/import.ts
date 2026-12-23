@@ -10,9 +10,12 @@ import { hasEdits, useEditor } from "./store";
 
 let busy = false;
 
-/** Runs one import at a time; whatever arrives while one is under way (or its dialog is open) is ignored. */
+/** Whether an import is under way, its file picker and 'Discard changes?' included. */
+export const importing = () => busy;
+
+/** Runs one import at a time; whatever arrives while one is under way (or a dialog is open) is ignored. */
 async function oneAtATime(run: () => Promise<void>) {
-  if (busy) return;
+  if (busy || useEditor.getState().saveOpen) return;
   busy = true;
   try {
     await run();

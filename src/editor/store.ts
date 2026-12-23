@@ -33,6 +33,8 @@ type EditorState = {
   appliedBox: PixelRect | null;
   /** True while the crop box is dragged. Every other drag shows as a `draft`. */
   cropDrag: boolean;
+  /** The Save dialog is open; everything behind it is out of reach. */
+  saveOpen: boolean;
   notice: Notice | null;
   /** True while an image is being loaded; the UI is inert, so no edit can be made and then lost. */
   loading: boolean;
@@ -71,6 +73,9 @@ type EditorState = {
   cancelCrop: () => void;
   /** Drops the applied box: its pixels are on screen, or never will be. */
   endApply: () => void;
+  /** Opens the Save dialog for the committed Recipe; not in the middle of a drag, a Crop or a load. */
+  openSave: () => void;
+  closeSave: () => void;
   setNotice: (notice: Notice | null) => void;
   setLoading: (loading: boolean) => void;
   setView: (change: (view: View) => View) => void;
@@ -150,6 +155,7 @@ export const useEditor = create<EditorState>()(
         phase: "suggestion",
         lock: "width",
         ...NO_CROP,
+        saveOpen: false,
         notice: null,
         loading: false,
         view: null,
@@ -159,7 +165,7 @@ export const useEditor = create<EditorState>()(
         openImage: (image) => {
           endNudges();
           const recipe = image.suggestions.sticker;
-          set({ image, recipe, draft: null, phase: "suggestion", lock: lockedSide(recipe.canvas, "width"), ...NO_CROP });
+          set({ image, recipe, draft: null, phase: "suggestion", lock: lockedSide(recipe.canvas, "width"), saveOpen: false, ...NO_CROP });
           history().clear();
         },
         commit: (change) => {
@@ -218,6 +224,8 @@ export const useEditor = create<EditorState>()(
         },
         cancelCrop: () => set(NO_CROP),
         endApply: () => set({ appliedBox: null }),
+        openSave: () => set((s) => (s.recipe && !s.draft && !s.cropBox && !s.loading ? { saveOpen: true } : {})),
+        closeSave: () => set({ saveOpen: false }),
         setNotice: (notice) => set({ notice }),
         setLoading: (loading) => set({ loading }),
         setView: (change) =>

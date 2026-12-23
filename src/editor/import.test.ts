@@ -121,3 +121,12 @@ test("paste: files, then image data, then the two notices, which never ask about
   expect(notice()?.text).toBe("Clipboard has no image");
   expect(calls).not.toContain("confirm");
 });
+
+test("nothing is opened behind the Save dialog", async () => {
+  await dropFiles(["a.png"]);
+  useEditor.getState().openSave();
+  await dropFiles(["b.png"]);
+  await pasteImage();
+  expect(fileName()).toBe("a.png");
+  useEditor.getState().closeSave();
+});

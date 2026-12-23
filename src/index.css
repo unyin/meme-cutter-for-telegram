@@ -6,13 +6,15 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* The one fade length for controls, the padlock, the inspector and tooltips, so that they change together
+/* The one fade length for controls, the padlock, the inspector, tooltips and dialogs, so that they change together
    (TKT-56). */
 @theme {
     --default-transition-duration: 150ms;
 }
-/* Tooltips animate rather than transition. On the element itself: the variable isn't inherited. */
-[data-slot="tooltip-content"] {
+/* These animate rather than transition. On the elements themselves: the variable isn't inherited. */
+[data-slot="tooltip-content"],
+[data-slot="dialog-overlay"],
+[data-slot="dialog-content"] {
     --tw-animation-duration: var(--default-transition-duration);
 }
 

@@ -5,7 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { MenuCommand } from "@/bindings/MenuCommand";
 import type { Settings } from "@/bindings/Settings";
 import { type Turn, turnedImage } from "./geometry";
-import { openWithDialog } from "./import";
+import { importing, openWithDialog } from "./import";
 import { useEditor } from "./store";
 import { stepZoom, zoomTo } from "./view";
 
@@ -16,12 +16,23 @@ export function turn(how: Turn) {
 }
 
 /**
- * In a box being typed in, Undo and Redo mean the typing. Such a box is marked `data-typing` (NumberBox); one
- * that only has focus has nothing of its own to undo.
+ * Opens the Save dialog, but not during an import, which would change the image behind it. A number still being
+ * typed is committed first, so that it is in the saved file.
+ */
+export function save() {
+  if (importing()) return;
+  const { activeElement } = document;
+  if (activeElement instanceof HTMLElement) activeElement.blur();
+  useEditor.getState().openSave();
+}
+
+/**
+ * In a box being typed in, Undo and Redo mean the typing. Such a box is marked `data-typing` (NumberBox, the
+ * Save dialog's name); one that only has focus has nothing of its own to undo.
  */
 export function undoOrRedo(which: "undo" | "redo") {
   if (document.activeElement?.matches("[data-typing]")) document.execCommand(which);
-  else useEditor.getState()[which]();
+  else if (!useEditor.getState().saveOpen) useEditor.getState()[which]();
 }
 
 export const zoomActual = () => useEditor.getState().userView((v) => zoomTo(v, 1));
@@ -29,6 +40,7 @@ export const zoomStep = (direction: "in" | "out") => useEditor.getState().userVi
 
 const COMMANDS: Record<MenuCommand, () => void> = {
   open: () => void openWithDialog(),
+  save,
   undo: () => undoOrRedo("undo"),
   redo: () => undoOrRedo("redo"),
   rotateLeft: () => turn("left"),
@@ -41,6 +53,13 @@ const COMMANDS: Record<MenuCommand, () => void> = {
   zoomOut: () => zoomStep("out"),
 };
 
+/** Behind the Save dialog only Undo and Redo work, and those only for the typing in it. */
+export function onMenu(command: MenuCommand) {
+  const { loading, saveOpen } = useEditor.getState();
+  if (loading || (saveOpen && command !== "undo" && command !== "redo")) return;
+  COMMANDS[command]();
+}
+
 const ARROWS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
@@ -50,8 +69,8 @@ const ARROWS: Record<string, [number, number]> = {
 
 /** Arrows nudge; Enter and Esc finish the Crop tool. Controls that use these keys themselves keep them. */
 export function onKeyDown(e: KeyboardEvent) {
-  const { cropBox, phase, loading, applyCrop, cancelCrop, nudge } = useEditor.getState();
-  if (e.defaultPrevented || loading || e.metaKey || e.ctrlKey || e.altKey) return;
+  const { cropBox, phase, loading, saveOpen, applyCrop, cancelCrop, nudge } = useEditor.getState();
+  if (e.defaultPrevented || loading || saveOpen || e.metaKey || e.ctrlKey || e.altKey) return;
   const target = e.target instanceof Element ? e.target : null;
   if (cropBox) {
     const finish = e.key === "Escape" ? cancelCrop : e.key === "Enter" && !target?.closest("button") ? applyCrop : null;
@@ -72,9 +91,7 @@ export function useCommands() {
     const { setSettings, setNotice } = useEditor.getState();
     invoke<Settings>("settings").then(setSettings, (e) => setNotice({ kind: "error", text: String(e) }));
     const unlisten = [
-      listen<MenuCommand>("menu", ({ payload }) => {
-        if (!useEditor.getState().loading) COMMANDS[payload]();
-      }),
+      listen<MenuCommand>("menu", ({ payload }) => onMenu(payload)),
       listen<Settings>("settings", ({ payload }) => setSettings(payload)),
     ];
     window.addEventListener("keydown", onKeyDown);

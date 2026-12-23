@@ -26,7 +26,7 @@ Tested against the live @stickers bot. [TKT-1, TKT-7]
 | Output | Size | Formats | Byte cap the app enforces | Real bot limit |
 |---|---|---|---|---|
 | Sticker | one side exactly 512 px, the other 1–512 px | WebP or PNG | **512,000 bytes** (safety margin) | 524,288 bytes |
-| Pack Icon | exactly 100×100 px | WebP or PNG | 128 KB | 128 KB (the 32 KB figure is not enforced for static icons) |
+| Pack Icon | exactly 100×100 px | WebP or PNG | **128,000 bytes** | 131,072 bytes (the 32 KB figure is not enforced for static icons) |
 
 - A transparency channel is saved **only when the image has transparent pixels**. The bot accepts opaque PNG and WebP with or without one. [TKT-7, TKT-1 CMT-9]
 - The app never writes a file over its cap. [TKT-1]
@@ -98,7 +98,7 @@ The Suggestion is computed in Rust and returned as a Recipe. It is **not** re-ru
 
 Layout A (Apple Photos / Preview style) in Telegram-style dark colours with a blue accent. See the prototype. [TKT-9]
 
-**Rule for the whole UI** (user's global rule): no flicker and no layout jumps. The Canvas stays still while panels, tools or options change. Elements that update keep a fixed size; only their contents change. Everything a click changes starts to change in the same frame. Controls, the padlock, the inspector and tooltips fade together over 150 ms, one number in `src/index.css`; the image changes at once. [TKT-56, user]
+**Rule for the whole UI** (user's global rule): no flicker and no layout jumps. The Canvas stays still while panels, tools or options change. Elements that update keep a fixed size; only their contents change. Everything a click changes starts to change in the same frame. Controls, the padlock, the inspector, tooltips and dialogs fade together over 150 ms, one number in `src/index.css`; the image changes at once. [TKT-56, user]
 
 ### 5.1 Top toolbar [TKT-9, TKT-10]
 
@@ -246,6 +246,7 @@ Several at once share the line, joined with ' · '.
 | decode error / too large (over 5120 px) | error | import |
 | 'No subject found' | note | Remove background |
 | 'Preparing text recognition (first time only)' | note | first Remove background |
+| 'Saved <name>.webp (N KB)' | note | Save |
 | 'Enhance failed' | error | Enhance |
 | 'Already large enough' / '8× needs an image 256 px or smaller' | tooltip | Enhance section |
 | model download progress / failure | note / error | first Enhance |
@@ -266,22 +267,23 @@ Several at once share the line, joined with ' · '.
 - **Two fixed-size cards, WebP and PNG**, side by side. WebP is selected by default. Both are encoded in parallel when the dialog opens; each card shows a spinner in place of its size until known. Switching format never changes the dialog's size. The WebP card shows 'Lossless' or 'Lossy, quality N'.
 - **PNG card disabled** when lossless PNG doesn't fit: 'Too large for Telegram (N KB, max 512 KB). Save as WebP.' Lossy WebP always fits, so both cards are never disabled at once.
 - Editable **file name**; default `<original name>.webp` / `.png` ('Pasted image' for a paste). The box edits only the name: the extension is shown after it and always follows the chosen card, so WebP data can never be saved as `.png`. [TKT-12]
-- **Folder** row with **Choose…** (native folder picker via tauri-plugin-dialog). Starts in the last-used folder.
+- **Folder** row with **Choose…** (native folder picker via tauri-plugin-dialog). Starts in the last-used folder; in Downloads the first time, or when that folder is gone. [TKT-36]
 - **Amber warning** with per-edge counts when content hangs past the Canvas. Warns, never blocks.
-- Never overwrites the Source Image.
-- The final size in KB is always shown.
+- Never overwrites the Source Image: the dialog stays open and says so. Any other file of that name is replaced only after 'Replace the file?'. [TKT-36]
+- Everything behind the dialog is out of reach while it is open: no import, no menu command. Cmd+Z means the typing in the name box. [TKT-36]
+- The final size in KB is always shown (1 KB is 1000 bytes, as in Finder). The file written is the very one whose size is shown.
 
 ### 9.2 Encoding
 
 - **WebP**: libwebp-sys (bundled libwebp 1.6.0) at **method 4**. Lossless first; if over the cap, lossy stepping down from quality 100 until it fits. Every real test meme fit losslessly with about 40% headroom.
-- **PNG**: lossless only, `png` + `oxipng`. No quantiser, no step-down.
+- **PNG**: lossless only, `oxipng` straight from the pixels (its own encoder, so `png` is not needed). [TKT-36] No quantiser, no step-down.
 - Over the cap even at the lowest WebP quality is unreachable (512×512 at a low quality is far under the cap). A guard still marks that card 'Too large' and disables it, and a worst-case test covers lossy WebP at its lowest quality.
 - Transparency channel only when there are transparent pixels (section 2).
 
 ## 10. Settings kept between launches [TKT-12]
 
 - Stored with tauri-plugin-store (a JSON file in the app's config folder). No Settings window.
-- **Last save folder**: where the Save dialog starts.
+- **Last save folder**: where the Save dialog starts; the folder last saved in.
 - **View › Scroll zoom**: Automatic / Manual (section 5.2).
 - **View › Snap distance**: 4 / 8 / 12 / 16 px, default 8. Applies to content snaps and Canvas edge-handle snaps.
 - Not a setting: the format. WebP is preselected every time.
@@ -341,9 +343,9 @@ decode → EXIF → sRGB → pick frame → Orientation → Crop → Enhance →
 
 ### 13.5 Threading
 
-- **One background worker** runs every Rust job: renders, tool runs, Save encodes. It has a **latest-request-only slot** for renders, so the UI never freezes and stale work never runs. Jobs that must not be lost (imports, later saves) wait in a queue of their own that goes first. [TKT-23] Single-threaded, so the cache needs no locks.
+- **One background worker** runs every Rust job: renders, tool runs, the pixels for Save. It has a **latest-request-only slot** for renders, so the UI never freezes and stale work never runs. Jobs that must not be lost (imports, later saves) wait in a queue of their own that goes first. [TKT-23] Single-threaded, so the cache needs no locks.
 - Why one worker: tools sit before resize in the pipeline, so a second render worker would either wait anyway or show un-enhanced pixels and then re-render (a visible double change).
-- The Save dialog's two encodes run in parallel.
+- The Save dialog's two encodes run in parallel: the worker makes the pixels, then each format is encoded on a thread of its own, so the worker stays free. [TKT-36]
 - The Enhance model download runs as its own helper process with streamed progress, never on the worker.
 
 ## 14. macOS helper and the helper contract [TKT-4, TKT-8, TKT-11]
@@ -400,6 +402,8 @@ Standing rule: existing libraries first. Each piece below exists because no main
 | Enhance factors: suggested factor, enable rules, sticky pick, auto-off on Crop, Enhance + Fit | ~35 | App-specific | TKT-12 |
 | Edge slider (erode + soften alpha) | ~20 | imageproc does the erode and blur; this wires it into the pipeline | TKT-12 |
 | Settings in the View menu | ~20 | tauri-plugin-store stores them; this is the menu wiring | TKT-12 |
+| Writing the file: original image and existing files protected, name checked | ~35 | same-file (library) tells whether two paths are one file, tempfile (library) replaces a file by writing beside it and renaming; this is the order of the checks | TKT-36 |
+| Holding the dialog's two encoded files, so that what is shown is what is written | ~40 | App-specific | TKT-36 |
 | Rule-check tests (Suggestion → encode → decode → check) | tests | No crate knows Telegram's rules | TKT-12 |
 
 ## 17. Testing

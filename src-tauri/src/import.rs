@@ -536,7 +536,28 @@ pub(crate) mod tests {
 
     // The test set is gitignored and local to the user's Mac, so these skip where it is missing.
 
-    fn test_set(file: &str) -> Option<PathBuf> {
+    /// Every image in it that opens.
+    pub(crate) const TEST_SET_IMAGES: [&str; 17] = [
+        "ClipDown.App_472184760_18478045141047256_2942335858117885437_n.jpg",
+        "photo_2025-01-27_22-57-38.jpg",
+        "photo_2025-06-11_18-34-50 (2).jpg",
+        "photo_2026-06-04_16-53-41.jpg",
+        "derived/tiny-40px.png",
+        "derived/very-wide-1039x140.jpg",
+        "derived/very-tall-120x1280.jpg",
+        "derived/transparent-edges.png",
+        "derived/white-border.jpg",
+        "derived/cartoon.jfif",
+        "derived/exif-orientation-6.jpg",
+        "derived/cmyk.jpg",
+        "derived/cmyk-fogra39.jpg",
+        "derived/cmyk-fogra39.tiff",
+        "derived/display-p3.png",
+        "derived/animated.gif",
+        "derived/animated.webp",
+    ];
+
+    pub(crate) fn test_set(file: &str) -> Option<PathBuf> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.scratch/sticker-editor/test-set").join(file);
         if !path.exists() {
             eprintln!("skipped: no {file}");
@@ -545,7 +566,7 @@ pub(crate) mod tests {
         Some(path)
     }
 
-    fn import(path: &Path) -> Result<Imported, String> {
+    pub(crate) fn import(path: &Path) -> Result<Imported, String> {
         let name = path.file_name().unwrap().to_string_lossy();
         decode(&name, path.extension().and_then(|e| e.to_str()), &read_file(path, &name)?)
     }

@@ -1,28 +1,37 @@
 mod clipboard;
+mod encode;
 mod import;
 mod menu;
 mod pipeline;
 mod recipe;
+mod save;
 mod scroll;
 mod settings;
 mod suggestion;
 mod worker;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
 use tauri::{AppHandle, State};
 use ts_rs::TS;
 
 use clipboard::ClipboardContents;
+use encode::Format;
 use pipeline::Source;
 use recipe::{Output, PixelRect, Recipe};
+use save::{EncodedFile, Files, SaveResult, Wanted};
 use settings::Settings;
 use worker::Worker;
 
-/// Shown as the file name of a pasted image, and later its default save name (spec 4.1).
+/// Shown as the file name of a pasted image, and its default save name (spec 4.1).
 const PASTED_NAME: &str = "Pasted image";
+
+/// The file the open image came from; `None` for a paste. Save never overwrites it (spec 9.1).
+#[derive(Default)]
+struct SourceFile(Mutex<Option<PathBuf>>);
 
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -71,11 +80,14 @@ async fn open(
 }
 
 #[tauri::command]
-async fn open_file(worker: State<'_, Worker>, path: String) -> Result<OpenedImage, String> {
+async fn open_file(worker: State<'_, Worker>, source: State<'_, SourceFile>, path: String) -> Result<OpenedImage, String> {
     let file = Path::new(&path);
     let name = file.file_name().map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
     let extension = file.extension().map(|e| e.to_string_lossy().into_owned());
-    open(&worker, name, extension, move |name| import::read_file(Path::new(&path), name)).await
+    let from = PathBuf::from(&path);
+    let opened = open(&worker, name, extension, move |name| import::read_file(Path::new(&path), name)).await?;
+    *source.0.lock().unwrap() = Some(from);
+    Ok(opened)
 }
 
 /// What a paste would open. Separate from opening it, so 'Discard changes?' is only asked when there is an image.
@@ -85,8 +97,10 @@ async fn clipboard_contents() -> Result<ClipboardContents, String> {
 }
 
 #[tauri::command]
-async fn open_clipboard_image(worker: State<'_, Worker>) -> Result<OpenedImage, String> {
-    open(&worker, PASTED_NAME.into(), None, |_| clipboard::image_bytes()).await
+async fn open_clipboard_image(worker: State<'_, Worker>, source: State<'_, SourceFile>) -> Result<OpenedImage, String> {
+    let opened = open(&worker, PASTED_NAME.into(), None, |_| clipboard::image_bytes()).await?;
+    *source.0.lock().unwrap() = None;
+    Ok(opened)
 }
 
 /// The content at its drawn size as raw RGBA over the binary IPC channel (spec 13.4):
@@ -107,6 +121,64 @@ async fn render(worker: State<'_, Worker>, image_id: u32, recipe: Recipe) -> Res
     Ok(Response::new(bytes))
 }
 
+/// One of the Save dialog's two files. The pixels come from the worker; the encoding runs beside it, so that
+/// both formats are made at the same time.
+#[tauri::command]
+async fn encode_file(worker: State<'_, Worker>, files: State<'_, Files>, image_id: u32, recipe: Recipe, format: Format) -> Result<EncodedFile, String> {
+    let wanted = Wanted { image_id, recipe: recipe.clone() };
+    if let Some(ready) = files.ready_or_start_afresh(&wanted, format) {
+        return Ok(ready);
+    }
+    let cap = encode::cap(recipe.output);
+    let rx = worker.request_kept(move |pipeline| {
+        if pipeline.image_id() != image_id {
+            return Err("Another image has been opened.".into());
+        }
+        Ok(pipeline::compose(&pipeline.render(&recipe)?, recipe.canvas, recipe.placement))
+    });
+    let composed = worker::answer(rx).await?;
+    let encoded = tauri::async_runtime::spawn_blocking(move || encode::encode(&composed, format, cap)).await.map_err(|e| e.to_string())??;
+    Ok(files.keep(&wanted, format, encoded, cap))
+}
+
+#[tauri::command]
+fn save_folder(app: AppHandle) -> Result<String, String> {
+    settings::save_folder(&app).map(|folder| folder.to_string_lossy().into_owned())
+}
+
+/// What to save, and where. `name` has no extension: it follows the format, so the two always match.
+#[derive(Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SaveRequest {
+    image_id: u32,
+    recipe: Recipe,
+    format: Format,
+    folder: String,
+    name: String,
+    /// The user has agreed to replace a file of that name.
+    replace: bool,
+}
+
+#[tauri::command]
+async fn save_file(app: AppHandle, files: State<'_, Files>, source: State<'_, SourceFile>, request: SaveRequest) -> Result<SaveResult, String> {
+    let SaveRequest { image_id, recipe, format, folder, name, replace } = request;
+    let bytes = files.bytes(&Wanted { image_id, recipe }, format)?;
+    let source = source.0.lock().unwrap().clone();
+    let file_name = format!("{name}.{}", format.extension());
+    let into = PathBuf::from(&folder);
+    let result = tauri::async_runtime::spawn_blocking(move || save::write(&into, &file_name, &bytes, source.as_deref(), replace))
+        .await
+        .map_err(|e| e.to_string())??;
+    if result == SaveResult::Saved
+        && let Err(e) = settings::set_save_folder(&app, &folder)
+    {
+        // The file is saved, which is what counts.
+        eprintln!("could not save the last folder: {e}");
+    }
+    Ok(result)
+}
+
 #[tauri::command]
 fn settings(app: AppHandle) -> Settings {
     settings::load(&app)
@@ -125,7 +197,9 @@ pub fn run() {
         })
         .on_menu_event(|app, event| menu::on_event(app, &event))
         .manage(Worker::spawn())
-        .invoke_handler(tauri::generate_handler![open_file, clipboard_contents, open_clipboard_image, render, settings])
+        .manage(Files::default())
+        .manage(SourceFile::default())
+        .invoke_handler(tauri::generate_handler![open_file, clipboard_contents, open_clipboard_image, render, encode_file, save_folder, save_file, settings])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

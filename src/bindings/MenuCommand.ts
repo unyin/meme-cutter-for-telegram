@@ -3,4 +3,4 @@
 /**
  * Sent to the webview as the `menu` event.
  */
-export type MenuCommand = "open" | "undo" | "redo" | "rotateLeft" | "rotateRight" | "flipHorizontal" | "flipVertical" | "zoomFit" | "zoomActual" | "zoomIn" | "zoomOut";
+export type MenuCommand = "open" | "save" | "undo" | "redo" | "rotateLeft" | "rotateRight" | "flipHorizontal" | "flipVertical" | "zoomFit" | "zoomActual" | "zoomIn" | "zoomOut";

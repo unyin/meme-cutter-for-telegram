@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import type { Output } from "@/bindings/Output";
-import { zoomActual, zoomStep } from "./commands";
+import { save, zoomActual, zoomStep } from "./commands";
 import { IconButton } from "./IconButton";
 import { ZoomActualIcon } from "./icons";
 import { currentView, useEditor } from "./store";
@@ -64,7 +64,7 @@ export function Toolbar() {
       <span className="w-14 text-right text-sm tabular-nums text-muted-foreground" aria-label="View zoom">
         {Math.round(zoom * 100)}%
       </span>
-      <Button size="sm" className="w-20" disabled>
+      <Button size="sm" className="w-20" disabled={!output || cropping} onClick={save}>
         Save…
       </Button>
     </header>

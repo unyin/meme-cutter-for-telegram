@@ -14,6 +14,7 @@ use crate::settings::{self, ScrollZoom, Settings, SNAP_DISTANCES};
 #[ts(export)]
 pub enum MenuCommand {
     Open,
+    Save,
     Undo,
     Redo,
     RotateLeft,
@@ -31,8 +32,9 @@ use MenuCommand::*;
 /// Edit › Paste stays the system item: it reaches the webview as a normal paste, which handles text boxes
 /// and images alike. The arrow keys, Enter and Esc are not here either: a menu would take them away from
 /// the text boxes.
-const COMMANDS: [(MenuCommand, &str, Option<&str>); 11] = [
+const COMMANDS: [(MenuCommand, &str, Option<&str>); 12] = [
     (Open, "Open…", Some("CmdOrCtrl+O")),
+    (Save, "Save…", Some("CmdOrCtrl+S")),
     (Undo, "Undo", Some("CmdOrCtrl+Z")),
     (Redo, "Redo", Some("CmdOrCtrl+Shift+Z")),
     (RotateLeft, "Rotate Left", Some("CmdOrCtrl+L")),
@@ -102,7 +104,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             file
         }
     };
-    file.prepend(&command_item(app, Open)?)?;
+    file.prepend_items(&as_items(&command_items(app, &[Open, Save])?))?;
 
     if let Some(edit) = submenu("Edit")? {
         // The system Undo and Redo only know text; the webview decides which of the two is meant.

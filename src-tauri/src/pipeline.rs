@@ -196,7 +196,6 @@ pub fn trim_box(img: &Image) -> PixelRect {
 
 /// The Canvas as it is exported: the rendered content at its Placement, cut at the Canvas edges (spec 13.3).
 /// The webview places the same bitmap at the same offset, so its preview at 100% view zoom shows these pixels.
-#[cfg_attr(not(test), allow(dead_code))] // Save (TKT-36) encodes this.
 pub fn compose(content: &Image, canvas: CanvasSize, placement: Placement) -> Image {
     let mut out = RgbaImage::new(canvas.width, canvas.height);
     // `replace` copies pixels unblended, so their exact values survive.

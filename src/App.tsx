@@ -3,6 +3,7 @@ import { CanvasView } from "@/editor/CanvasView";
 import { useCommands } from "@/editor/commands";
 import { useImport } from "@/editor/import";
 import { Inspector } from "@/editor/Inspector";
+import { SaveDialog } from "@/editor/SaveDialog";
 import { SuggestionBar, Toolbar } from "@/editor/Shell";
 import { useEditor } from "@/editor/store";
 
@@ -20,6 +21,7 @@ export default function App() {
           <Inspector />
         </main>
         <SuggestionBar />
+        <SaveDialog />
       </div>
     </TooltipProvider>
   );
