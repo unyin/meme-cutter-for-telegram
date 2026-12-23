@@ -34,6 +34,7 @@ oxipng = { version = "10.2.1", default-features = false, features = ["parallel"]
 same-file = "1.0.6"
 tempfile = "3.27.0"
 tauri-plugin-dialog = "2"
+tauri-plugin-shell = "2"
 tauri-plugin-store = "2"
 
 # Reads each scroll's phase, which WebKit hides (spec 5.2).

@@ -196,7 +196,7 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 - **Keep text** checkbox, checked by default: Vision text-line boxes (accurate recogniser) are added to the subject mask, so captions survive, each line with its own background as a box.
   - Toggling the checkbox runs nothing and is not an undo step.
   - Each Remove background step records the Keep text value it ran with (a field in the Recipe). Re-runs caused by a Crop change use the recorded value, not the checkbox.
-- Notices: 'No subject found' (a normal result, e.g. screenshot memes); 'Preparing text recognition (first time only)' (the first-ever run on a Mac took 30 s).
+- Notices: 'No subject found' (a normal result, e.g. screenshot memes); 'Preparing text recognition (first time only)' (the first run took 30–53 s; an update of the helper at the same path stayed fast, 0.4 s [TKT-42]).
 - About 0.15 s per run once warm.
 - **Edge** slider, 0–3 px, default 0 [TKT-12]: shrinks the cut-out edge by N px and softens it over the same width, to remove halos. Done in Rust on the alpha channel (imageproc erode and blur) right after Remove background, so moving it never re-runs the helper. A Recipe field of the Remove background step; one undo step on release. Fixed size; disabled while Remove background is off.
 
@@ -219,7 +219,7 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 - **A Crop that makes the image large enough turns Enhance off** (part of the same undo step as the Crop).
 - Toggle and factor changes are one undo step each.
 - Transparency: Super Resolution makes everything opaque. The helper upscales the colour with transparent pixels left black, upscales alpha with Lanczos, divides the colour by the upscaled alpha (CIDivideBlendMode, alpha clamped to ≥ 1/255) and puts the alpha back. For 8× and 16× the colour goes through both passes over black and the divide runs **once, after both**, against the alpha upscaled 16× with Lanczos (TKT-13: dividing after each pass came out slightly fuzzier).
-- Apple bug: with the long side over 1024 px and the short side 128 px or less, it silently returns blank white. Unreachable under the 512 px and 256 px rules. A blank-output check shows 'Enhance failed' and leaves the image at 100%. No padding, no dialog.
+- Apple bug: with the long side over 1024 px and the short side 128 px or less, it silently returns blank white. Unreachable under the 512 px and 256 px rules. It also returns nearly black for any side under 4 px. [TKT-42] A blank-output check shows 'Enhance failed' and leaves the image at 100%. No padding, no dialog.
 - **Model download**: the model (MobileAsset `com.apple.videoeffect.ISR`, isrnet_4x, 66 MB) downloads once, started by the first time Enhance turns on (by the user or by the Suggestion), as its own helper process (never on the worker), with progress in the notice strip. A failed download returns to 'download required', so retry is just another click. The download itself is untested and is **not** a release check (user decision, TKT-12): the model was already on the user's new Mac and may come preinstalled; the failure handling above covers a download that goes wrong.
 
 ### 6.9 Mac tools on other systems [TKT-11, TKT-4]

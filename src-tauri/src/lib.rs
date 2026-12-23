@@ -8,6 +8,7 @@ mod save;
 mod scroll;
 mod settings;
 mod suggestion;
+mod tools;
 mod worker;
 
 use std::path::{Path, PathBuf};
@@ -24,6 +25,7 @@ use pipeline::Source;
 use recipe::{Output, PixelRect, Recipe};
 use save::{EncodedFile, Files, SaveResult, Wanted};
 use settings::Settings;
+use tools::{Helper, Tools};
 use worker::Worker;
 
 /// Shown as the file name of a pasted image, and its default save name (spec 4.1).
@@ -184,11 +186,18 @@ fn settings(app: AppHandle) -> Settings {
     settings::load(&app)
 }
 
+/// Which of the Mac tools work here; asked once, at startup.
+#[tauri::command]
+async fn tools(app: AppHandle) -> Result<Tools, String> {
+    tauri::async_runtime::spawn_blocking(move || Tools::here(&Helper::sidecar(app))).await.map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_store::Builder::default().build())
+        .plugin(tauri_plugin_shell::init())
         .setup(|app| {
             menu::install(app.handle())?;
             #[cfg(target_os = "macos")]
@@ -199,7 +208,7 @@ pub fn run() {
         .manage(Worker::spawn())
         .manage(Files::default())
         .manage(SourceFile::default())
-        .invoke_handler(tauri::generate_handler![open_file, clipboard_contents, open_clipboard_image, render, encode_file, save_folder, save_file, settings])
+        .invoke_handler(tauri::generate_handler![open_file, clipboard_contents, open_clipboard_image, render, encode_file, save_folder, save_file, settings, tools])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

@@ -21,3 +21,6 @@ dist-ssr/
 # Local throwaway output (dev logs, screenshots)
 .scratch/tmp/
 .scratch/tauri-dev.log
+
+# The macOS helper, compiled by src-tauri/build.rs
+src-tauri/binaries/
