@@ -39,12 +39,12 @@ Tested against the live @stickers bot. [TKT-1, TKT-7]
    - Pack Icon: Trim, then the content is drawn at the largest size up to 100% Scale that fits inside 100×100, centred.
    - **On Macs where Enhance is available**, when the trimmed image is smaller than the target (longest side under 512, or under 100 for a Pack Icon), the Suggestion also turns Enhance on at the suggested factor and Fits the result (section 6.8). Opening such an image waits for Enhance (about 0.1–0.3 s; up to 2.7 s on the first-ever run). So the Suggestion can differ between a Mac and other systems. [TKT-12]
    - Remove background is never part of the Suggestion.
-3. The bottom **Suggestion bar** offers **Manual / Adjust / Confirm**. [TKT-1, TKT-9]
-   - Confirm opens the Save dialog with the Suggestion as it is.
+3. The bottom **Suggestion bar** offers **Manual / Adjust / Revert to Suggestion**. [TKT-1, TKT-9, TKT-55]
+   - A Suggestion that is right as it is gets saved with Save…. There is no Confirm button: it would only repeat Save…. [TKT-55, user]
    - Adjust starts from the Suggestion and opens the inspector.
    - Manual resets to the untouched Source Image and opens the inspector.
    - Both work the same way while editing: they throw the edits away and start again, with the inspector left open (one undo step). [TKT-29, user]
-4. **Revert to Suggestion** in the toolbar throws away edits and goes back to the Suggestion (one undo step). [TKT-9, TKT-10]
+4. **Revert to Suggestion** throws away edits and goes back to the Suggestion (one undo step). [TKT-9, TKT-10]
 5. Save (section 9).
 
 The Suggestion is computed in Rust and returned as a Recipe. It is **not** re-run on a frame change or an Orientation change. [TKT-10, TKT-11]
@@ -102,7 +102,7 @@ Layout A (Apple Photos / Preview style) in Telegram-style dark colours with a bl
 
 ### 5.1 Top toolbar [TKT-9, TKT-10]
 
-File name · **Sticker / Pack Icon** switch · fixed-size **Undo / Redo** buttons · **Revert to Suggestion** · fixed-width **view zoom %** readout · **Save…**
+File name · **Sticker / Pack Icon** switch · fixed-size **Undo / Redo** buttons · **Zoom out / Actual size / Zoom in** buttons, as in Apple's Preview (Actual size is 100%; Fit is Cmd+0) [TKT-55, user] · fixed-width **view zoom %** readout · **Save…**
 
 ### 5.2 Canvas area
 
@@ -121,7 +121,7 @@ File name · **Sticker / Pack Icon** switch · fixed-size **Undo / Redo** button
 ### 5.3 Bottom Suggestion bar [TKT-9, TKT-10]
 
 - Left: the **notice strip**. One line, fixed height, always present, blank when idle. Errors in red; notes neutral with an × to dismiss. Every notice in this spec uses it.
-- Right: **Manual / Adjust / Confirm**.
+- Right: **Manual / Adjust / Revert to Suggestion** (greyed while the Suggestion is shown). [TKT-55, user]
 
 ### 5.4 Inspector (right, fixed width; opened by Adjust or Manual) [TKT-9, TKT-10, TKT-8]
 
@@ -262,7 +262,7 @@ Several at once share the line, joined with ' · '.
 
 ### 9.1 Dialog
 
-- Opened by **Save…** or **Confirm**.
+- Opened by **Save…** (Cmd+S), from the Suggestion as it is or after editing.
 - **Two fixed-size cards, WebP and PNG**, side by side. WebP is selected by default. Both are encoded in parallel when the dialog opens; each card shows a spinner in place of its size until known. Switching format never changes the dialog's size. The WebP card shows 'Lossless' or 'Lossy, quality N'.
 - **PNG card disabled** when lossless PNG doesn't fit: 'Too large for Telegram (N KB, max 512 KB). Save as WebP.' Lossy WebP always fits, so both cards are never disabled at once.
 - Editable **file name**; default `<original name>.webp` / `.png` ('Pasted image' for a paste). The box edits only the name: the extension is shown after it and always follows the chosen card, so WebP data can never be saved as `.png`. [TKT-12]

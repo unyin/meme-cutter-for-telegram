@@ -24,7 +24,8 @@ export function undoOrRedo(which: "undo" | "redo") {
   else useEditor.getState()[which]();
 }
 
-const zoomStep = (direction: "in" | "out") => useEditor.getState().userView((v) => zoomTo(v, stepZoom(v.zoom, direction)));
+export const zoomActual = () => useEditor.getState().userView((v) => zoomTo(v, 1));
+export const zoomStep = (direction: "in" | "out") => useEditor.getState().userView((v) => zoomTo(v, stepZoom(v.zoom, direction)));
 
 const COMMANDS: Record<MenuCommand, () => void> = {
   open: () => void openWithDialog(),
@@ -35,7 +36,7 @@ const COMMANDS: Record<MenuCommand, () => void> = {
   flipHorizontal: () => turn("flipHorizontal"),
   flipVertical: () => turn("flipVertical"),
   zoomFit: () => useEditor.getState().userView("fit"),
-  zoomActual: () => useEditor.getState().userView((v) => zoomTo(v, 1)),
+  zoomActual,
   zoomIn: () => zoomStep("in"),
   zoomOut: () => zoomStep("out"),
 };

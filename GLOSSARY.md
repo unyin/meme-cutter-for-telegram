@@ -28,8 +28,6 @@
 
 **Suggestion**: The result the app proposes automatically for a Source Image, shown before anything is saved.
 
-**Confirm**: Accepting the Suggestion as it is.
-
 **Adjust**: Starting from the Suggestion and changing it by hand. Used while editing, it starts again from the Suggestion.
 
 **Manual**: Throwing the Suggestion away and starting again by hand from the untouched Source Image.

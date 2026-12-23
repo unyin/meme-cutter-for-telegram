@@ -1,13 +1,16 @@
 // Layout A shell (spec 5): top toolbar and bottom Suggestion bar with the notice strip.
 // Every element that updates has a fixed size; only its contents change.
-import { Redo2, Undo2, X } from "lucide-react";
+import { Redo2, Undo2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import type { Output } from "@/bindings/Output";
+import { zoomActual, zoomStep } from "./commands";
 import { IconButton } from "./IconButton";
+import { ZoomActualIcon } from "./icons";
 import { currentView, useEditor } from "./store";
+import { MAX_ZOOM, MIN_ZOOM } from "./view";
 
 export function Toolbar() {
   const fileName = useEditor((s) => s.image?.fileName ?? "");
@@ -18,8 +21,6 @@ export function Toolbar() {
   const cropping = useEditor((s) => s.cropBox !== null);
   const zoom = useEditor((s) => currentView(s)?.zoom ?? 1);
   const { undo, redo } = useEditor.getState();
-  const editing = useEditor((s) => s.phase === "editing");
-  const revertToSuggestion = useEditor((s) => s.revertToSuggestion);
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-3 border-b bg-card px-4">
@@ -49,9 +50,17 @@ export function Toolbar() {
       <IconButton variant="ghost" size="icon" label="Redo" disabled={!canRedo || cropping} onClick={redo}>
         <Redo2 />
       </IconButton>
-      <Button variant="ghost" size="sm" disabled={!editing || cropping} onClick={revertToSuggestion}>
-        Revert to Suggestion
-      </Button>
+      <div className="ml-3 flex">
+        <IconButton variant="ghost" size="icon" label="Zoom out" disabled={!output || zoom <= MIN_ZOOM} onClick={() => zoomStep("out")}>
+          <ZoomOut />
+        </IconButton>
+        <IconButton variant="ghost" size="icon" label="Actual size" disabled={!output} onClick={zoomActual}>
+          <ZoomActualIcon />
+        </IconButton>
+        <IconButton variant="ghost" size="icon" label="Zoom in" disabled={!output || zoom >= MAX_ZOOM} onClick={() => zoomStep("in")}>
+          <ZoomIn />
+        </IconButton>
+      </div>
       <span className="w-14 text-right text-sm tabular-nums text-muted-foreground" aria-label="View zoom">
         {Math.round(zoom * 100)}%
       </span>
@@ -83,8 +92,9 @@ function NoticeStrip() {
 }
 
 export function SuggestionBar() {
-  const { manual, adjust } = useEditor.getState();
+  const { manual, adjust, revertToSuggestion } = useEditor.getState();
   const disabled = useEditor((s) => s.recipe === null || s.cropBox !== null);
+  const editing = useEditor((s) => s.phase === "editing");
   return (
     <footer className="flex h-14 shrink-0 items-center gap-3 border-t bg-card px-4">
       <NoticeStrip />
@@ -94,8 +104,8 @@ export function SuggestionBar() {
       <Button variant="outline" className="w-24" disabled={disabled} onClick={adjust}>
         Adjust
       </Button>
-      <Button className="w-24" disabled>
-        Confirm
+      <Button variant="outline" disabled={disabled || !editing} onClick={revertToSuggestion}>
+        Revert to Suggestion
       </Button>
     </footer>
   );

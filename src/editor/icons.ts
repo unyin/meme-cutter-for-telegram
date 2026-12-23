@@ -16,6 +16,13 @@ export const FillIcon = createLucideIcon("fill", [
   ["rect", { x: 5.7, y: 5.7, width: 12.6, height: 12.6, ...solid, key: "image" }],
 ]);
 
+/** Lucide's ZoomIn and ZoomOut with a 1 in the glass, as in Apple's Preview. */
+export const ZoomActualIcon = createLucideIcon("zoom-actual", [
+  ["circle", { cx: 11, cy: 11, r: 8, key: "glass" }],
+  ["path", { d: "m21 21-4.35-4.35", key: "handle" }],
+  ["path", { d: "M9.5 8.8 11.5 7.5v7", key: "one" }],
+]);
+
 /** A rectangle with a two-way arrow along its longer side: on top for the width, on the left for the height. */
 export const SIDE_ICON = {
   width: createLucideIcon("side-width", [
