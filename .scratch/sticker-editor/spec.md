@@ -89,7 +89,7 @@ The Suggestion is computed in Rust and returned as a Recipe. It is **not** re-ru
 ### 4.4 Animated GIF and WebP [TKT-1, TKT-10]
 
 - Frame 1 is used first.
-- A **Frame** section sits at the top of the inspector: slider, 'n of N', previous/next buttons, and the note 'Saves as a still image'. Its space is reserved for every image so nothing jumps.
+- A **Frame** section sits at the top of the inspector: slider, 'n of N', previous/next buttons; 'Saves as a still image' is the tooltip of 'n of N' [TKT-41, user]. Its space is reserved for every image so nothing jumps.
 - Changing the frame keeps every edit (Orientation, Crop, Canvas, Placement, tools). It is one undo step. The Suggestion is not re-run.
 - Trim cuts each frame on its own, so in an animation with transparency the content can shift, or hang past the Canvas, when the frame changes. [TKT-23, user]
 - Decoded frames are kept in memory up to 1 GB; the rest are left out, with a note. A file that breaks part-way opens with the frames before the break, with a note. [TKT-23, user] Known limit: `image` can't open a cut-short WebP that declares EXIF or XMP (stored after the frames), or one cut within the first few bytes of a frame, so those give an error.
@@ -125,6 +125,7 @@ File name · **Sticker / Pack Icon** switch · fixed-size **Undo / Redo** button
 
 ### 5.4 Inspector (right, fixed width; opened by Adjust or Manual) [TKT-9, TKT-10, TKT-8]
 
+- Everything in it fits without scrolling at the default window size (1280 × 820). [TKT-41, user]
 - It is the tool window: hidden only while the Suggestion is shown, open the whole time after Manual or Adjust. There is no control to close it. Revert to Suggestion shows the Suggestion, so it hides the inspector; undoing the Revert brings the edits and the inspector back. It lies over the right of the Canvas area, and the Canvas is always centred in the part left of it, so showing it moves nothing. [TKT-17, user]
 
 Sections, top to bottom:
@@ -134,7 +135,7 @@ Sections, top to bottom:
 3. **Size** — slider, Scale % box, drawn Height and Width boxes (both always shown, each editable, keeps proportions), **Fit**, **Fill**, each with its icon (a frame partly filled, a frame filled). [TKT-54, user]
 4. **Enhance** — row 1: 'Enhance' with a toggle switch. Row 2: four fixed-size segmented buttons **2× 4× 8× 16×**; the suggested factor is preselected and marked with a small dot; unavailable factors are greyed with the reason as a tooltip. Present with the same height on every OS (section 6.8). [TKT-12]
 5. **Position** — X, Y, **Center**, Overhang readout clockwise `T R B L` in px (amber when above 0).
-6. **Tools** — Trim; Remove background + **Keep text** checkbox + **Edge** slider; **Crop…** / **Reset crop**; four fixed-size icon buttons Rotate left, Rotate right, Flip horizontal, Flip vertical.
+6. **Tools** — Trim; Remove background + **Keep text** checkbox + **Edge** slider; **Crop…** / **Reset** (the crop) and four fixed-size icon buttons Rotate left, Rotate right, Flip horizontal, Flip vertical, all on one row; the size of the open crop box stands beside the section's title. [TKT-41, user]
 
 Number boxes commit on Enter and clamp to their range, and re-sync after every Enter (typing 600 into a 512 side snaps back to 512). [TKT-9 CMT-22]
 
@@ -248,7 +249,8 @@ Several at once share the line, joined with ' · '.
 | 'Preparing text recognition (first time only)' | note | first Remove background |
 | 'Saved <name>.webp (N KB)' | note | Save |
 | 'Enhance failed' | error | Enhance |
-| 'Already large enough' / '8× needs an image 256 px or smaller' | tooltip | Enhance section |
+| 'Already large enough' | amber text beside the Enhance switch [TKT-41, user] | Enhance section |
+| '8× needs an image 256 px or smaller' | tooltip | Enhance section |
 | model download progress / failure | note / error | first Enhance |
 
 ## 8. Undo and redo [TKT-10, TKT-11]

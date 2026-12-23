@@ -70,30 +70,30 @@ function FrameSection({ image, recipe }: SectionProps) {
   const late = useLateSlider(frame, (v) => commit(showing(v)));
   const shown = slow ? late.readout : frame;
   return (
-    <>
-      <Row>
-        <IconButton variant="outline" size="icon-sm" label="Previous frame" disabled={frame === 0} onClick={() => commit(showing(frame - 1))}>
-          <ChevronLeft />
-        </IconButton>
-        <Slider
-          aria-label="Frame"
-          className="flex-1"
-          min={0}
-          max={Math.max(count - 1, 1)}
-          value={[shown]}
-          disabled={!animated}
-          onValueChange={slow ? late.onValueChange : (v) => preview(showing(first(v)))}
-          onValueCommitted={slow ? late.onValueCommitted : commitDraft}
-        />
-        <IconButton variant="outline" size="icon-sm" label="Next frame" disabled={frame >= count - 1} onClick={() => commit(showing(frame + 1))}>
-          <ChevronRight />
-        </IconButton>
-        <span className={cn("w-20 text-right text-sm whitespace-nowrap tabular-nums", !animated && "text-muted-foreground")}>
-          {shown + 1} of {count}
-        </span>
-      </Row>
-      <p className={cn("text-xs text-muted-foreground", !animated && "invisible")}>Saves as a still image</p>
-    </>
+    <Row>
+      <IconButton variant="outline" size="icon-sm" label="Previous frame" disabled={frame === 0} onClick={() => commit(showing(frame - 1))}>
+        <ChevronLeft />
+      </IconButton>
+      <Slider
+        aria-label="Frame"
+        className="flex-1"
+        min={0}
+        max={Math.max(count - 1, 1)}
+        value={[shown]}
+        disabled={!animated}
+        onValueChange={slow ? late.onValueChange : (v) => preview(showing(first(v)))}
+        onValueCommitted={slow ? late.onValueCommitted : commitDraft}
+      />
+      <IconButton variant="outline" size="icon-sm" label="Next frame" disabled={frame >= count - 1} onClick={() => commit(showing(frame + 1))}>
+        <ChevronRight />
+      </IconButton>
+      <span
+        title={animated ? "Saves as a still image" : undefined}
+        className={cn("w-20 text-right text-sm whitespace-nowrap tabular-nums", !animated && "text-muted-foreground")}
+      >
+        {shown + 1} of {count}
+      </span>
+    </Row>
   );
 }
 
@@ -222,7 +222,12 @@ function EnhanceSection({ image, recipe }: SectionProps) {
     <>
       <div className="flex h-5 items-center gap-2">
         <SectionTitle>Enhance</SectionTitle>
-        <span className="flex-1 truncate text-right text-xs text-muted-foreground" title={why ?? undefined}>{why}</span>
+        <span
+          title={why ?? undefined}
+          className={cn("flex-1 truncate text-right text-xs", tools?.enhance ? "text-muted-foreground" : "text-amber-400")}
+        >
+          {why}
+        </span>
         <Switch aria-label="Enhance" checked={enhance.on && !off} disabled={off} onCheckedChange={(on) => turnOn({ on })} />
       </div>
       <ToggleGroup variant="outline" size="sm" spacing={0} className="w-full" aria-label="Enhance factor" value={shown ? [String(shown)] : []}>
@@ -360,6 +365,10 @@ function ToolsSection({ image, recipe }: SectionProps) {
   const trimmable = !recipe.crop && canTrim(image, recipe);
   return (
     <>
+      <div className="flex justify-between">
+        <SectionTitle>Tools</SectionTitle>
+        {cropBox && <span className="text-xs leading-4 text-muted-foreground tabular-nums">{cropBox.width} × {cropBox.height} px</span>}
+      </div>
       <Row>
         <Toggle
           variant="outline"
@@ -374,29 +383,27 @@ function ToolsSection({ image, recipe }: SectionProps) {
         <span className="text-xs text-muted-foreground">{trimNote(image, recipe)}</span>
       </Row>
       <RemoveBackgroundRows image={image} recipe={recipe} />
-      <Row>
+      <div className="flex h-7 items-center gap-1.5">
         {cropBox ? (
           <>
-            <Button size="sm" className="w-20" onClick={applyCrop}>Apply</Button>
-            <Button size="sm" variant="outline" className="w-24" onClick={cancelCrop}>Cancel</Button>
-            <span className="text-xs text-muted-foreground tabular-nums">{cropBox.width} × {cropBox.height} px</span>
+            <Button size="sm" className="w-18" onClick={applyCrop}>Apply</Button>
+            <Button size="sm" variant="outline" className="w-16" onClick={cancelCrop}>Cancel</Button>
           </>
         ) : (
           <>
-            <Button size="sm" variant="outline" className="w-20" onClick={openCrop}><Crop />Crop…</Button>
-            <Button size="sm" variant="outline" className="w-24" disabled={!recipe.crop} onClick={() => commit((r) => uncropped(image, r))}>
-              Reset crop
+            <Button size="sm" variant="outline" className="w-18" onClick={openCrop}><Crop />Crop…</Button>
+            <Button size="sm" variant="outline" className="w-16" aria-label="Reset crop" title="Reset crop" disabled={!recipe.crop} onClick={() => commit((r) => uncropped(image, r))}>
+              Reset
             </Button>
           </>
         )}
-      </Row>
-      <Row>
+        <span className="flex-1" />
         {TURNS.map(({ how, label, Icon }) => (
           <IconButton key={how} variant="outline" size="icon-sm" label={label} disabled={cropBox !== null} onClick={() => turn(how)}>
             <Icon />
           </IconButton>
         ))}
-      </Row>
+      </div>
     </>
   );
 }
@@ -411,7 +418,7 @@ const SECTIONS: { title: string; Content: (props: SectionProps) => ReactNode; ow
   { title: "Size", Content: SizeSection },
   { title: "Enhance", Content: EnhanceSection, ownTitle: true },
   { title: "Position", Content: PositionSection },
-  { title: "Tools", Content: ToolsSection },
+  { title: "Tools", Content: ToolsSection, ownTitle: true },
 ];
 
 /**
@@ -435,7 +442,7 @@ export function Inspector() {
         return (
           <div key={title} inert={paused} className={cn("transition-opacity", paused && "opacity-50")}>
             {i > 0 && <Separator />}
-            <section className="flex min-h-16 flex-col gap-2 px-4 py-3">
+            <section className="flex flex-col gap-1.5 px-4 py-2">
               {!(ownTitle && image && recipe) && <SectionTitle>{title}</SectionTitle>}
               {image && recipe && <Content image={image} recipe={recipe} />}
             </section>
