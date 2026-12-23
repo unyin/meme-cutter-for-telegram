@@ -51,7 +51,7 @@ const Row = ({ label, children }: { label: string; children: ReactNode }) => (
 
 /** Mounted anew each time the dialog opens. */
 function SaveForm({ image, recipe, saving, setSaving }: { image: OpenedImage; recipe: Recipe; saving: boolean; setSaving: (saving: boolean) => void }) {
-  const { closeSave, setNotice } = useEditor.getState();
+  const { closeSave, markSaved, setNotice } = useEditor.getState();
   const [cards, setCards] = useState<Partial<Record<Format, Card>>>({});
   const [picked, setPicked] = useState<Format>("webp");
   const [name, setName] = useState(() => defaultName(image.fileName));
@@ -98,6 +98,7 @@ function SaveForm({ image, recipe, saving, setSaving }: { image: OpenedImage; re
     try {
       const outcome = await saveFile({ imageId: image.id, recipe, format, folder, name: fileName });
       if (outcome === "saved") {
+        markSaved(recipe);
         closeSave();
         setNotice({ kind: "note", text: `Saved ${fileName}.${format} (${kb(card.size)})` });
       } else if (outcome === "isSource") {

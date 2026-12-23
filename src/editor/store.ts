@@ -35,6 +35,8 @@ type EditorState = {
   cropDrag: boolean;
   /** The Save dialog is open; everything behind it is out of reach. */
   saveOpen: boolean;
+  /** The Recipe of this image last written to a file; `null` before the first save. */
+  saved: Recipe | null;
   notice: Notice | null;
   /** True while an image is being loaded; the UI is inert, so no edit can be made and then lost. */
   loading: boolean;
@@ -76,6 +78,7 @@ type EditorState = {
   /** Opens the Save dialog for the committed Recipe; not in the middle of a drag, a Crop or a load. */
   openSave: () => void;
   closeSave: () => void;
+  markSaved: (recipe: Recipe) => void;
   setNotice: (notice: Notice | null) => void;
   setLoading: (loading: boolean) => void;
   setView: (change: (view: View) => View) => void;
@@ -95,10 +98,13 @@ const NO_CROP = { cropBox: null, appliedBox: null, cropDrag: false };
 /** By value. Every change spreads the old Recipe, so the key order, and with it the JSON, stays the same. */
 const same = (a: Recipe | null, b: Recipe | null) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
-/** Whether replacing the image would lose work: anything but a Suggestion. */
+/** Whether the user has changed anything: the Recipe is not a Suggestion. */
 export function hasEdits({ image, recipe }: Pick<EditorState, "image" | "recipe">): boolean {
   return image !== null && !same(recipe, image.suggestions.sticker) && !same(recipe, image.suggestions.packIcon);
 }
+
+/** Whether replacing the image would lose work: edits that are not in the last saved file (spec 4.1). */
+export const hasUnsavedEdits = (s: Pick<EditorState, "image" | "recipe" | "saved">) => hasEdits(s) && !same(s.recipe, s.saved);
 
 /** The Recipe on screen: the draft while something is dragged, else the committed one. */
 export const shownRecipe = (s: EditorState) => s.draft ?? s.recipe;
@@ -156,6 +162,7 @@ export const useEditor = create<EditorState>()(
         lock: "width",
         ...NO_CROP,
         saveOpen: false,
+        saved: null,
         notice: null,
         loading: false,
         view: null,
@@ -165,7 +172,7 @@ export const useEditor = create<EditorState>()(
         openImage: (image) => {
           endNudges();
           const recipe = image.suggestions.sticker;
-          set({ image, recipe, draft: null, phase: "suggestion", lock: lockedSide(recipe.canvas, "width"), saveOpen: false, ...NO_CROP });
+          set({ image, recipe, draft: null, phase: "suggestion", lock: lockedSide(recipe.canvas, "width"), saveOpen: false, saved: null, ...NO_CROP });
           history().clear();
         },
         commit: (change) => {
@@ -226,6 +233,7 @@ export const useEditor = create<EditorState>()(
         endApply: () => set({ appliedBox: null }),
         openSave: () => set((s) => (s.recipe && !s.draft && !s.cropBox && !s.loading ? { saveOpen: true } : {})),
         closeSave: () => set({ saveOpen: false }),
+        markSaved: (saved) => set({ saved }),
         setNotice: (notice) => set({ notice }),
         setLoading: (loading) => set({ loading }),
         setView: (change) =>

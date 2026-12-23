@@ -96,6 +96,29 @@ test("'Discard changes?' is asked only when there are edits, and Cancel keeps th
   expect(fileName()).toBe("c.png");
 });
 
+test("'Discard changes?' is not asked about saved edits, until something changes after the save", async () => {
+  await dropFiles(["a.png"]);
+  const { commit, markSaved, undo } = useEditor.getState();
+  commit((r) => ({ ...r, frame: 1 }));
+  markSaved(useEditor.getState().recipe!);
+  commit((r) => ({ ...r, frame: 2 }));
+  await dropFiles(["b.png"]);
+  expect(calls).toContain("confirm");
+  expect(fileName()).toBe("a.png");
+
+  // Undone back to what was saved: nothing would be lost.
+  calls = [];
+  undo();
+  await dropFiles(["b.png"]);
+  expect(calls).not.toContain("confirm");
+  expect(fileName()).toBe("b.png");
+
+  // The same edits on the next image have not been saved.
+  useEditor.getState().commit((r) => ({ ...r, frame: 1 }));
+  await dropFiles(["c.png"]);
+  expect(calls).toContain("confirm");
+});
+
 test("Open… opens the picked file, and cancelling it does nothing", async () => {
   await openWithDialog();
   expect(calls).toEqual([]);

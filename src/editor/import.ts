@@ -6,7 +6,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { confirm, open } from "@tauri-apps/plugin-dialog";
 import type { ClipboardContents } from "@/bindings/ClipboardContents";
 import type { OpenedImage } from "@/bindings/OpenedImage";
-import { hasEdits, useEditor } from "./store";
+import { hasUnsavedEdits, useEditor } from "./store";
 
 let busy = false;
 
@@ -27,7 +27,7 @@ async function oneAtATime(run: () => Promise<void>) {
 }
 
 async function replaceImage(load: () => Promise<OpenedImage>, notes: string[] = []) {
-  if (hasEdits(useEditor.getState())) {
+  if (hasUnsavedEdits(useEditor.getState())) {
     const discard = await confirm("Your edits to the current image will be lost.", {
       title: "Discard changes?",
       kind: "warning",
