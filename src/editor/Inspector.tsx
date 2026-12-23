@@ -230,10 +230,13 @@ function EnhanceSection({ image, recipe }: SectionProps) {
           const tooBig = !timesAllowed(size, times);
           return (
             // The title is on a wrapper, because a disabled button shows none.
-            <span key={factor} className="flex-1" title={why ?? (tooBig ? `${times}× needs an image 256 px or smaller` : undefined)}>
+            <span key={factor} className="group/factor -ml-px flex-1 first:ml-0" title={why ?? (tooBig ? `${times}× needs an image 256 px or smaller` : undefined)}>
               <ToggleGroupItem
                 value={String(times)}
-                className={cn("relative w-full rounded-none", !enhance.on && "aria-pressed:text-muted-foreground")}
+                className={cn(
+                  "relative w-full rounded-none! border! group-first/factor:rounded-l-lg! group-last/factor:rounded-r-lg! aria-pressed:z-10",
+                  enhance.on ? "aria-pressed:border-primary!" : "aria-pressed:text-muted-foreground",
+                )}
                 disabled={off || tooBig}
                 onClick={() => turnOn({ on: true, factor })}
               >
