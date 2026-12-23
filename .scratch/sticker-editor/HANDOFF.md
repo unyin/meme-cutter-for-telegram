@@ -4,12 +4,12 @@ Last session: 2026-12-23. The probe (TKT-13) and the app skeleton (TKT-17) are c
 
 The user's own look over the interface is done too: icons and lock symbols (TKT-54), zoom buttons and no Confirm button (TKT-55), one shared fade and no lag (TKT-56). All three went through `review-cycle` (3 rounds) and the user's hand test passed. The user may later swap the Fit and Fill icons for Lucide's `Minimize` and `Maximize` (note in `icons.ts`).
 
-Save (TKT-36) is built and `review-cycle` converged after 2 rounds. Still open: the user's hand test and one real upload each of a Sticker and a Pack Icon to @stickers (TKT-40).
+Save (TKT-36) is completed: `review-cycle` converged, and the user's hand test passed, with a Sticker and a Pack Icon uploaded to @stickers.
 
 ## Start the next session here
 
 1. Run the `session-start` skill: it handles the board, checks these notes against git and Trekker, and briefs the user on the next ticket.
-2. `trekker ready`: pick the ticket the user names, else the lowest id. **TKT-36** (Save) comes first while it is in progress: ask how the hand test and the upload went. Then **TKT-41** (macOS tools) (read its comments first: `shapeKey` must change with Remove background); skip TKT-53 (mouse test) until the user has their mouse. Completed: TKT-29 (Editor), TKT-23 (Import), TKT-13 (8×/16× stay as two Apple passes, divide once after both; spec 6.8) and TKT-17 (Skeleton).
+2. `trekker ready`: pick the ticket the user names, else the lowest id. **TKT-41** (macOS tools) is next (read its comments first: `shapeKey` must change with Remove background); skip TKT-53 (mouse test) until the user has their mouse. Completed: TKT-36 (Save), TKT-29 (Editor), TKT-23 (Import), TKT-13 (8×/16× stay as two Apple passes, divide once after both; spec 6.8) and TKT-17 (Skeleton).
 3. `trekker task update TKT-n -s in_progress`, then read the ticket (`trekker task show`, `trekker subtask list`, `trekker comment list`) and the spec sections it names.
 
 ## The app (from TKT-17)
@@ -39,7 +39,7 @@ Save (TKT-36) is built and `review-cycle` converged after 2 rounds. Still open: 
   | TKT-17 | Skeleton: Tauri app, Recipe, worker, RGBA preview (completed) | none |
   | TKT-23 | Import (completed) | TKT-17 |
   | TKT-29 | Editor (completed) | TKT-23 |
-  | TKT-36 | Save (built; waits for the user's test and upload) | TKT-29 |
+  | TKT-36 | Save (completed) | TKT-29 |
   | TKT-41 | macOS tools | TKT-29, TKT-13 |
   | TKT-47 | Release | TKT-36, TKT-41 |
 
