@@ -53,6 +53,36 @@ function useLateSlider(value: number, onRelease: (v: number) => void | Promise<v
   };
 }
 
+type StripProps = { label: string; picked: number | null; undimmed?: boolean; children: ReactNode };
+
+/** Joined buttons, one of them picked. `undimmed` leaves disabled ones as they are, for a strip of `faded` buttons. */
+const Strip = ({ label, picked, undimmed = false, children }: StripProps) => (
+  <ToggleGroup variant="outline" size="sm" spacing={0} className={cn("w-full flex-1", undimmed && "[&_button]:opacity-100!")} aria-label={label} value={picked === null ? [] : [String(picked)]}>
+    {children}
+  </ToggleGroup>
+);
+
+type StripButtonProps = { value: number; title?: string; faded?: boolean; disabled: boolean; onClick: () => void; children: ReactNode };
+
+/** `faded` looks switched off: only the picked one's border stays as it is. */
+const StripButton = ({ value, title, faded = false, disabled, onClick, children }: StripButtonProps) => (
+  // The title is on a wrapper, because a disabled button shows none.
+  <span className="group/strip -ml-px flex-1 first:ml-0" title={title}>
+    <ToggleGroupItem
+      value={String(value)}
+      className={cn(
+        "relative w-full rounded-none! border! group-first/strip:rounded-l-lg! group-last/strip:rounded-r-lg! aria-pressed:z-10",
+        "aria-pressed:border-primary!",
+        faded && "border-input/50! bg-transparent! text-foreground/50 hover:bg-muted!",
+      )}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {children}
+    </ToggleGroupItem>
+  </span>
+);
+
 /** `sizing` is the button beside the side's box in the Size section. */
 const SIDES: { side: Side; label: string; sizing: { label: string; Icon: typeof FitIcon; apply: typeof fitted } }[] = [
   { side: "height", label: "Height", sizing: { label: "Fit", Icon: FitIcon, apply: fitted } },
@@ -197,7 +227,8 @@ function SizeSection({ image, recipe }: SectionProps) {
           />
           <Button variant="outline" size="sm" className="ml-auto w-24" onClick={() => commit((r) => sizing.apply(image, r))}>
             <sizing.Icon />
-            {sizing.label}
+            {/* As wide as the wider label, so that the two icons stand exactly above each other. */}
+            <span className="w-4.5 text-left">{sizing.label}</span>
           </Button>
         </Row>
       ))}
@@ -236,30 +267,24 @@ function EnhanceSection({ image, recipe }: SectionProps) {
         </span>
         <Switch aria-label="Enhance" checked={enhance.on && !off} disabled={off} onCheckedChange={(on) => setEnhance({ on })} />
       </div>
-      <ToggleGroup variant="outline" size="sm" spacing={0} className="w-full" aria-label="Enhance factor" value={shown ? [String(shown)] : []}>
+      <Strip label="Enhance factor" picked={shown || null}>
         {FACTORS.map(({ factor, times }) => {
           const tooBig = !timesAllowed(size, times);
           return (
-            // The title is on a wrapper, because a disabled button shows none.
-            <span key={factor} className="group/factor -ml-px flex-1 first:ml-0" title={why ?? (tooBig ? `${times}× needs an image ${MAX_FOR_TWO_PASSES} px or smaller` : undefined)}>
-              <ToggleGroupItem
-                value={String(times)}
-                className={cn(
-                  "relative w-full rounded-none! border! group-first/factor:rounded-l-lg! group-last/factor:rounded-r-lg! aria-pressed:z-10",
-                  "aria-pressed:border-primary!",
-                  // Off, but still there to be clicked: only the picked factor's border stays as it is.
-                  !enhance.on && !off && "border-input/50! bg-transparent! text-foreground/50 hover:bg-muted!",
-                )}
-                disabled={off || tooBig}
-                onClick={() => setEnhance({ on: true, factor })}
-              >
-                {times}×
-                <span className={cn("absolute top-1 right-1 size-1.5 rounded-full bg-primary transition-opacity", times !== suggested && "opacity-0")} title={times === suggested ? "Suggested" : undefined} />
-              </ToggleGroupItem>
-            </span>
+            <StripButton
+              key={factor}
+              value={times}
+              title={why ?? (tooBig ? `${times}× needs an image ${MAX_FOR_TWO_PASSES} px or smaller` : undefined)}
+              faded={!enhance.on && !off}
+              disabled={off || tooBig}
+              onClick={() => setEnhance({ on: true, factor })}
+            >
+              {times}×
+              <span className={cn("absolute top-1 right-1 size-1.5 rounded-full bg-primary transition-opacity", times !== suggested && "opacity-0")} title={times === suggested ? "Suggested" : undefined} />
+            </StripButton>
           );
         })}
-      </ToggleGroup>
+      </Strip>
     </>
   );
 }
@@ -311,15 +336,15 @@ const TURNS: { how: Turn; label: string; Icon: typeof RotateCw }[] = [
   { how: "flipVertical", label: "Flip vertical", Icon: CaretsToAxisDashedHorizontal },
 ];
 
-const MAX_EDGE = 3;
+/** Pixels taken off the cut-out's outline (spec 6.7). */
+const EDGES = [0, 1, 2, 3];
 
 function RemoveBackgroundRows({ image, recipe }: SectionProps) {
   const tools = useEditor((s) => s.tools);
-  const keepText = useEditor((s) => s.keepText);
+  const cutOut = useEditor((s) => s.cutOut);
   const cropping = useEditor((s) => s.cropBox !== null);
-  const { commit, setKeepText } = useEditor.getState();
-  const cutOut = recipe.removeBackground;
-  const late = useLateSlider(cutOut?.edge ?? 0, (edge) => commit((r) => withRemoveBackground(image, r, r.removeBackground && { ...r.removeBackground, edge })));
+  const { commit, setCutOut } = useEditor.getState();
+  const on = recipe.removeBackground !== null;
   const why = tools?.removeBackground ?? undefined;
   const off = tools === null || why !== undefined || cropping;
   return (
@@ -330,31 +355,27 @@ function RemoveBackgroundRows({ image, recipe }: SectionProps) {
             variant="outline"
             size="sm"
             className="w-38 aria-pressed:border-primary"
-            pressed={cutOut !== null}
+            pressed={on}
             disabled={off}
-            onPressedChange={(pressed) => commit((r) => withRemoveBackground(image, r, pressed ? { keepText, edge: 0 } : null))}
+            onPressedChange={(pressed) => commit((r) => withRemoveBackground(image, r, pressed ? cutOut : null))}
           >
             Remove background
           </Toggle>
         </span>
         <label className="flex items-center gap-2 text-xs" title="Keeps captions when the background is removed">
-          <Checkbox checked={keepText} disabled={off} onCheckedChange={setKeepText} />
+          <Checkbox checked={cutOut.keepText} disabled={off} onCheckedChange={(keepText) => setCutOut({ keepText })} />
           Keep text
         </label>
       </Row>
       <Row>
         <RowLabel>Edge</RowLabel>
-        <Slider
-          aria-label="Edge"
-          className="flex-1"
-          min={0}
-          max={MAX_EDGE}
-          value={[late.readout]}
-          disabled={off || cutOut === null}
-          onValueChange={late.onValueChange}
-          onValueCommitted={late.onValueCommitted}
-        />
-        <span className={cn("w-10 text-right text-sm tabular-nums transition-colors", cutOut === null && "text-muted-foreground")}>{late.readout} px</span>
+        <Strip label="Edge" picked={cutOut.edge} undimmed={!off}>
+          {EDGES.map((px) => (
+            <StripButton key={px} value={px} faded={!on && !off} disabled={off || !on} onClick={() => setCutOut({ edge: px })}>
+              {px} px
+            </StripButton>
+          ))}
+        </Strip>
       </Row>
     </>
   );

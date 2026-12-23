@@ -133,10 +133,10 @@ Sections, top to bottom:
 
 1. **Frame** (animated files; space reserved always) — section 4.4.
 2. **Canvas** — rows `Height [box] [512]`, `Width [box] [512]`, `[512×512] [Shrink canvas to image]`. A small padlock stands between the label and the box of the side that is locked; its space is always reserved. The 512 buttons carry a rectangle with a two-way arrow along its longer side (on the left for Height, on top for Width), 512×512 a square. [TKT-54, user] Pack Icon: fixed 100×100, controls disabled.
-3. **Size** — slider, Scale % box, drawn Height and Width boxes (both always shown, each editable, keeps proportions), **Fit**, **Fill**, each with its icon (a frame partly filled, a frame filled). [TKT-54, user]
+3. **Size** — slider, Scale % box, drawn Height and Width boxes (both always shown, each editable, keeps proportions), **Fit**, **Fill**, each with its icon (a frame partly filled; a frame filled, with the image running past two sides). [TKT-54, TKT-57, user]
 4. **Enhance** — row 1: 'Enhance' with a toggle switch. Row 2: four fixed-size segmented buttons **2× 4× 8× 16×**; the suggested factor is preselected and marked with a small dot; unavailable factors are greyed with the reason as a tooltip. Present with the same height on every OS (section 6.8). [TKT-12]
 5. **Position** — X, Y, **Center**, Overhang readout clockwise `T R B L` in px (amber when above 0).
-6. **Tools** — **Trim transparency** with its note beside it (6.5); Remove background + **Keep text** checkbox + **Edge** slider; **Crop…** / **Reset** (the crop) and four fixed-size icon buttons Rotate left, Rotate right, Flip horizontal, Flip vertical, all on one row; the size of the open crop box, or else 'No subject found', stands beside the section's title. [TKT-41, user]
+6. **Tools** — **Trim transparency** with its note beside it (6.5); Remove background + **Keep text** checkbox + **Edge** as four joined buttons, 0 to 3 px [TKT-57, user]; **Crop…** / **Reset** (the crop) and four fixed-size icon buttons Rotate left, Rotate right, Flip horizontal, Flip vertical, all on one row; the size of the open crop box, or else 'No subject found', stands beside the section's title. [TKT-41, user]
 
 Number boxes commit on Enter and clamp to their range, and re-sync after every Enter (typing 600 into a 512 side snaps back to 512). [TKT-9 CMT-22]
 
@@ -203,7 +203,7 @@ Every change listed here is one undo step unless it says otherwise (section 8).
   - The value is a field of the Remove background step in the Recipe; the checkbox shows it, after Undo as well.
 - Notices: 'No subject found' (a normal result, e.g. screenshot memes); 'Preparing text recognition (first time only)', shown once a run takes 3 s, longer than any warm one (the first run took 30–53 s; an update of the helper at the same path stayed fast, 0.4 s [TKT-42]).
 - About 0.15 s per run once warm, also when it asks twice; up to about 0.3 s when it asks for parts.
-- **Edge** slider, 0–3 px, default 0 [TKT-12]: shrinks the cut-out edge by N px and softens it over the same width, to remove halos. Done in Rust on the alpha channel (imageproc erode and blur) right after Remove background, so moving it never re-runs the helper. A Recipe field of the Remove background step; one undo step on release. Fixed size; disabled while Remove background is off.
+- **Edge**, 0–3 px, default 0 [TKT-12]: shrinks the cut-out edge by N px and softens it over the same width, to remove halos. Done in Rust on the alpha channel (imageproc erode and blur) right after Remove background, so changing it never re-runs the helper. A Recipe field of the Remove background step; each change is one undo step. Fixed size; disabled while Remove background is off, with the last pick still outlined: turning the tool on takes it. A new image starts at 0. [TKT-57, user]
 
 ### 6.8 Enhance (macOS 26+) [TKT-1, TKT-4, TKT-8]
 
@@ -328,7 +328,7 @@ Several at once share the line, joined with ' · ', in this order: the notice, w
 
 ### 13.1 Who owns what
 
-- **Webview (React)** owns the **Recipe**: Orientation, Crop, tools on (with Remove background's recorded Keep text, and Enhance's factor: 'suggested' or the one picked), frame, Canvas, Placement. Stored in zustand; history in zundo.
+- **Webview (React)** owns the **Recipe**: Orientation, Crop, tools on (with Remove background's recorded Keep text and Edge, and Enhance's factor: 'suggested' or the one picked), frame, Canvas, Placement. Stored in zustand; history in zundo.
 - **Rust core** owns the pixels: the decoded Source Image, a cache of each stage's result, the Suggestion (returned as a Recipe) and every encode.
 - The Recipe type is defined in Rust; its TypeScript type is generated with **ts-rs**.
 
@@ -410,7 +410,7 @@ Standing rule: existing libraries first. Each piece below exists because no main
 | View zoom and pan (range, shortcuts, readout, Manual mode, wheel-number guess) | ~70 | Konva gives stage scale and position; the rules are app-specific | TKT-12 |
 | macOS scroll-phase monitor and forwarding | ~60 | No crate or JS library tells a wheel mouse from a trackpad; WebKit hides the phase. objc2-app-kit gives the bindings | TKT-12 |
 | Enhance factors: suggested factor, enable rules, sticky pick, auto-off on Crop, Enhance + Fit | ~35 | App-specific | TKT-12 |
-| Edge slider (erode + soften alpha) | ~20 | imageproc does the erode and blur; this wires it into the pipeline | TKT-12 |
+| Edge (erode + soften alpha) | ~20 | imageproc does the erode and blur; this wires it into the pipeline | TKT-12 |
 | Settings in the View menu | ~20 | tauri-plugin-store stores them; this is the menu wiring | TKT-12 |
 | Writing the file: original image and existing files protected, name checked | ~35 | same-file (library) tells whether two paths are one file, tempfile (library) replaces a file by writing beside it and renaming; this is the order of the checks | TKT-36 |
 | Holding the dialog's two encoded files, so that what is shown is what is written | ~40 | App-specific | TKT-36 |
@@ -448,5 +448,5 @@ Recorded, not designed.
 - Apple Intelligence emoji suggestions for each Sticker.
 - A unified sticker manager that this tool becomes part of.
 - Flatpak packaging.
-- A paint brush to restore or erase parts of a Remove background cut-out (v1 has the Edge slider only).
+- A paint brush to restore or erase parts of a Remove background cut-out (v1 has Edge only).
 - Update notice or auto-update (tauri-plugin-updater with a free update-signing key).

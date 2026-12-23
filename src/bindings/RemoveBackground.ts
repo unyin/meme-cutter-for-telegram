@@ -7,6 +7,6 @@ export type RemoveBackground = {
  */
 keepText: boolean, 
 /**
- * Edge slider, 0–3 px.
+ * Edge, 0–3 px.
  */
 edge: number, };

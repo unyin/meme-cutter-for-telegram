@@ -142,17 +142,17 @@ test("in an animation Remove background goes on at a frame without a subject, an
 });
 
 test("Keep text cuts out again at once while Remove background is on, in one undo step, and follows Undo", async () => {
-  await now().setKeepText(false);
+  await now().setCutOut({ keepText: false });
   expect([runs.length, steps()]).toEqual([0, 0]);
-  await now().setKeepText(true);
+  await now().setCutOut({ keepText: true });
   await now().commit(cutOut(true));
-  await now().setKeepText(false);
+  await now().setCutOut({ keepText: false });
   expect(runs.map((r) => r.removeBackground!.keepText)).toEqual([true, false]);
-  expect([now().recipe!.removeBackground!.keepText, now().keepText, steps()]).toEqual([false, false, 2]);
+  expect([now().recipe!.removeBackground!.keepText, now().cutOut.keepText, steps()]).toEqual([false, false, 2]);
   now().undo();
-  expect([now().recipe!.removeBackground!.keepText, now().keepText]).toEqual([true, true]);
+  expect([now().recipe!.removeBackground!.keepText, now().cutOut.keepText]).toEqual([true, true]);
   now().redo();
-  expect(now().keepText).toBe(false);
+  expect(now().cutOut.keepText).toBe(false);
 });
 
 test("the notice of a save offers to show the file, and no other notice does", () => {
@@ -376,11 +376,25 @@ test("a failed model download is no longer shown once it is tried again, and an 
 test("the Keep text checkbox goes back when its run is abandoned and the picture stays", async () => {
   await now().commit(cutOut(true));
   const end = slow();
-  const run = now().setKeepText(false);
-  expect(now().keepText).toBe(false);
+  const run = now().setCutOut({ keepText: false });
+  expect(now().cutOut.keepText).toBe(false);
   now().abandonRun();
-  expect(now().keepText).toBe(true);
+  expect(now().cutOut.keepText).toBe(true);
   end();
   await run;
-  expect([now().recipe!.removeBackground!.keepText, now().keepText, steps()]).toEqual([true, true, 1]);
+  expect([now().recipe!.removeBackground!.keepText, now().cutOut.keepText, steps()]).toEqual([true, true, 1]);
+});
+
+test("Edge shows at once, is remembered while Remove background is off, and starts at 0 for a new image", async () => {
+  await now().commit(cutOut(true));
+  const run = now().setCutOut({ edge: 2 });
+  expect([now().cutOut.edge, now().recipe!.removeBackground!.edge]).toEqual([2, 0]);
+  await run;
+  expect(now().recipe!.removeBackground).toEqual({ keepText: true, edge: 2 });
+  await now().commit((r) => withRemoveBackground(now().image!, r, null));
+  expect([now().recipe!.removeBackground, now().cutOut.edge]).toEqual([null, 2]);
+  await now().commit((r) => withRemoveBackground(now().image!, r, now().cutOut));
+  expect(now().recipe!.removeBackground!.edge).toBe(2);
+  now().openImage(now().image!);
+  expect(now().cutOut).toEqual({ keepText: true, edge: 0 });
 });

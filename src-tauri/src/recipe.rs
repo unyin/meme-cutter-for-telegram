@@ -80,7 +80,7 @@ pub struct RemoveBackground {
     /// Whether lines of text are kept too. While this step is on, the Keep text checkbox shows and changes this
     /// value (spec 6.7).
     pub keep_text: bool,
-    /// Edge slider, 0–3 px.
+    /// Edge, 0–3 px.
     pub edge: u8,
 }
 

@@ -7,6 +7,7 @@ import type { OpenedImage } from "@/bindings/OpenedImage";
 import type { Output } from "@/bindings/Output";
 import type { PixelRect } from "@/bindings/PixelRect";
 import type { Recipe } from "@/bindings/Recipe";
+import type { RemoveBackground } from "@/bindings/RemoveBackground";
 import type { Settings } from "@/bindings/Settings";
 import type { Tools } from "@/bindings/Tools";
 import {
@@ -64,8 +65,8 @@ type EditorState = {
   run: number | null;
   /** Which Mac tools work here; `null` until the app has asked. */
   tools: Tools | null;
-  /** The Keep text checkbox: the Recipe's value while Remove background is on, else what turning it on will take. */
-  keepText: boolean;
+  /** Keep text and Edge as shown: the Recipe's while Remove background is on, else what turning it on will take. */
+  cutOut: RemoveBackground;
   /** `null` is Fit: it follows the window's size. */
   view: View | null;
   /** The part of the Canvas area left of the inspector. */
@@ -126,8 +127,8 @@ type EditorState = {
   setViewport: (viewport: Viewport) => void;
   setSettings: (settings: Settings) => void;
   setTools: (tools: Tools) => void;
-  /** With Remove background on this is an edit, which cuts out again (spec 6.7). */
-  setKeepText: (keepText: boolean) => void | Promise<void>;
+  /** With Remove background on this is an edit: Keep text cuts out again, Edge only reworks the outline (spec 6.7). */
+  setCutOut: (change: Partial<RemoveBackground>) => void | Promise<void>;
 };
 
 /** No Crop tool on screen, and nothing of it left over. */
@@ -214,7 +215,7 @@ export const useEditor = create<EditorState>()(
           draft: null,
           toolNotice,
           refused: false,
-          keepText: recipe.removeBackground?.keepText ?? s.keepText,
+          cutOut: recipe.removeBackground ?? s.cutOut,
           phase,
           lock: lockedSide(recipe.canvas, s.lock),
           ...(same(recipe, s.recipe) ? {} : { recipe }),
@@ -286,7 +287,7 @@ export const useEditor = create<EditorState>()(
         endNudges();
         set({ draft: null, appliedBox: null, ...NO_OUTCOME });
         history()[direction]();
-        set((s) => ({ keepText: s.recipe?.removeBackground?.keepText ?? s.keepText }));
+        set((s) => ({ cutOut: s.recipe?.removeBackground ?? s.cutOut }));
       };
 
       return {
@@ -308,7 +309,7 @@ export const useEditor = create<EditorState>()(
         // The same as `Settings::default()` in src-tauri/src/settings.rs, until the saved ones arrive.
         settings: { scrollZoom: "automatic", snapDistance: 8 },
         tools: null,
-        keepText: true,
+        cutOut: { keepText: true, edge: 0 },
         openImage: (opened) => {
           endNudges();
           get().abandonRun();
@@ -317,7 +318,9 @@ export const useEditor = create<EditorState>()(
           // Rust has tried out their Enhance. Nothing is cut out in them, so the box is never looked at.
           for (const r of [recipe, packIcon]) image.cuts.set(toolsKey(image, r), contentRect(image, r));
           const toolNotice: Notice | null = opened.enhanceFailed ? { kind: "error", text: ENHANCE_FAILED } : null;
-          set({ image, recipe, toolNotice, refused: false, draft: null, phase: "suggestion", lock: lockedSide(recipe.canvas, "width"), saveOpen: false, saved: null, ...NO_CROP });
+          // Keep text is a preference; how much Edge a cut-out needs depends on the image.
+          const cutOut = { ...get().cutOut, edge: 0 };
+          set({ image, recipe, cutOut, toolNotice, refused: false, draft: null, phase: "suggestion", lock: lockedSide(recipe.canvas, "width"), saveOpen: false, saved: null, ...NO_CROP });
           history().clear();
         },
         commit: (change) => {
@@ -390,8 +393,8 @@ export const useEditor = create<EditorState>()(
           set((s) => ({
             run: null,
             progress: { ...s.progress, preparing: undefined },
-            // The checkbox moves before its run is done.
-            keepText: s.recipe?.removeBackground?.keepText ?? s.keepText,
+            // The controls move before their run is done.
+            cutOut: s.recipe?.removeBackground ?? s.cutOut,
           })),
         setView: (change) =>
           set((s) => {
@@ -409,11 +412,11 @@ export const useEditor = create<EditorState>()(
         setViewport: (viewport) => set({ viewport }),
         setSettings: (settings) => set({ settings }),
         setTools: (tools) => set({ tools }),
-        setKeepText: (keepText) => {
+        setCutOut: (change) => {
           if (isBusy(get())) return;
-          set({ keepText });
-          if (!get().recipe?.removeBackground) return;
-          return get().commit((r, image) => withRemoveBackground(image, r, r.removeBackground && { ...r.removeBackground, keepText }));
+          const cutOut = { ...get().cutOut, ...change };
+          set({ cutOut });
+          if (get().recipe?.removeBackground) return get().commit((r, image) => withRemoveBackground(image, r, cutOut));
         },
       };
     },

@@ -10,10 +10,12 @@ export const FitIcon = createLucideIcon("fit", [
   ["rect", { ...canvas, key: "canvas" }],
   ["rect", { x: 4, y: 8, width: 16, height: 8, ...solid, key: "image" }],
 ]);
-/** The image covering the Canvas; the gap to its edge is one pixel at button size. */
+/** The image covering the Canvas and running past two sides; the gaps are one pixel at button size. */
 export const FillIcon = createLucideIcon("fill", [
-  ["rect", { ...canvas, key: "canvas" }],
-  ["rect", { x: 5.7, y: 5.7, width: 12.6, height: 12.6, ...solid, key: "image" }],
+  ["rect", { x: 0, y: 5.7, width: 3.2, height: 12.6, ...solid, opacity: 0.55, key: "left" }],
+  ["rect", { x: 20.8, y: 5.7, width: 3.2, height: 12.6, ...solid, opacity: 0.55, key: "right" }],
+  ["rect", { x: 5, y: 3, width: 14, height: 18, rx: 2, key: "canvas" }],
+  ["rect", { x: 7.7, y: 5.7, width: 8.6, height: 12.6, ...solid, key: "image" }],
 ]);
 
 /** Lucide's ZoomIn and ZoomOut with a 1 in the glass, as in Apple's Preview. */
