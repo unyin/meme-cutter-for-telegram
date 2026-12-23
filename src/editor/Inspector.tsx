@@ -28,7 +28,8 @@ import {
 import { IconButton } from "./IconButton";
 import { FillIcon, FitIcon, SIDE_ICON } from "./icons";
 import { NumberBox } from "./NumberBox";
-import { shownRecipe, useEditor } from "./store";
+import { shownRecipe, useEditor, withoutSubject } from "./store";
+import { NO_SUBJECT } from "./tools";
 
 type SectionProps = { image: OpenedImage; recipe: Recipe };
 
@@ -245,7 +246,9 @@ function EnhanceSection({ image, recipe }: SectionProps) {
                 value={String(times)}
                 className={cn(
                   "relative w-full rounded-none! border! group-first/factor:rounded-l-lg! group-last/factor:rounded-r-lg! aria-pressed:z-10",
-                  enhance.on ? "aria-pressed:border-primary!" : "aria-pressed:text-muted-foreground",
+                  "aria-pressed:border-primary!",
+                  // Off, but still there to be clicked: only the picked factor's border stays as it is.
+                  !enhance.on && !off && "border-input/50! bg-transparent! text-foreground/50 hover:bg-muted!",
                 )}
                 disabled={off || tooBig}
                 onClick={() => setEnhance({ on: true, factor })}
@@ -359,6 +362,7 @@ function RemoveBackgroundRows({ image, recipe }: SectionProps) {
 
 function ToolsSection({ image, recipe }: SectionProps) {
   const cropBox = useEditor((s) => s.cropBox);
+  const uncut = useEditor(withoutSubject) && cropBox === null;
   const { commit, openCrop, applyCrop, cancelCrop } = useEditor.getState();
   const note = trimNote(image, recipe);
   const trimmable = note === "";
@@ -372,8 +376,12 @@ function ToolsSection({ image, recipe }: SectionProps) {
     <>
       <div className="flex justify-between">
         <SectionTitle>Tools</SectionTitle>
-        <span aria-hidden={!cropBox} className={cn("text-xs leading-4 text-muted-foreground tabular-nums transition-opacity", !cropBox && "opacity-0")}>
-          {sized && `${sized.width} × ${sized.height} px`}
+        {/* One place for both: a crop box is only up while nothing can be cut out. */}
+        <span className="relative text-right text-xs leading-4">
+          <span role="status" aria-hidden={!uncut} className={cn("text-amber-400 transition-opacity", !uncut && "opacity-0")}>{NO_SUBJECT}</span>
+          <span aria-hidden={!cropBox} className={cn("absolute right-0 whitespace-nowrap text-muted-foreground tabular-nums transition-opacity", !cropBox && "opacity-0")}>
+            {sized && `${sized.width} × ${sized.height} px`}
+          </span>
         </span>
       </div>
       <Row>

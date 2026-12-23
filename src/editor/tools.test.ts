@@ -30,7 +30,7 @@ mock.module("@tauri-apps/api/core", () => ({
 }));
 
 const { downloadModel } = await import("./availability");
-const { noticeLine, useEditor } = await import("./store");
+const { noticeLine, useEditor, withoutSubject } = await import("./store");
 const { contentRect, withFrame, withRemoveBackground } = await import("./geometry");
 
 const sticker: Recipe = { ...recipe, trim: true };
@@ -38,6 +38,7 @@ const image: OpenedImage = {
   id: 1, fileName: "a.png", width: 300, height: 300, trimBoxes: Array(3).fill({ x: 0, y: 0, width: 300, height: 300 }),
   suggestions: { sticker, packIcon: { ...sticker, output: "packIcon" } }, notes: [], enhanceFailed: false,
 };
+const still: OpenedImage = { ...image, trimBoxes: image.trimBoxes.slice(0, 1) };
 const now = () => useEditor.getState();
 const steps = () => useEditor.temporal.getState().pastStates.length;
 const cutOut = (on: boolean) => (r: Recipe) => withRemoveBackground(now().image!, r, on ? { keepText: true, edge: 0 } : null);
@@ -49,7 +50,10 @@ const fails = () => {
 };
 const enhanceFails = (): ToolsAnswer => ({ kind: "enhanceFailed" });
 const line = () => noticeLine(now());
-const NOTHING = { text: "", kind: "note", dismissable: false };
+/** All there is to read: the notice strip's line, and whether the Tools section says 'No subject found'. */
+const said = () => ({ ...line(), subjectless: withoutSubject(now()) });
+const NOTHING: ReturnType<typeof said> = { text: "", kind: "note", dismissable: false, subjectless: false };
+const UNCUT = { ...NOTHING, subjectless: true };
 
 /** A tool that is still running until `end` is called. */
 function slow(result: ToolsAnswer = found) {
@@ -115,27 +119,60 @@ test("no change starts while a tool runs: a late slider is refused and goes back
   expect(steps()).toBe(2);
 });
 
-test("no subject: a note, and turning Remove background on changes nothing, also the second time", async () => {
+test("no subject in a still image: a note, and turning Remove background on changes nothing, also the second time", async () => {
+  now().openImage(still);
   answer = () => noSubject;
   for (let i = 0; i < 2; i++) {
     await now().commit(cutOut(true));
-    expect(line()).toEqual({ text: "No subject found", kind: "note", dismissable: true });
+    expect(said()).toEqual(UNCUT);
     expect([now().recipe, steps(), now().run]).toEqual([sticker, 0, null]);
   }
   expect(runs).toHaveLength(1);
+});
+
+test("in an animation Remove background goes on at a frame without a subject, and the next frame with one is cut", async () => {
+  answer = (r) => (r.frame === 1 ? noSubject : found);
+  await now().commit(showing(1));
+  await now().commit(cutOut(true));
+  expect(said()).toEqual(UNCUT);
+  expect([now().recipe!.removeBackground, steps()]).toEqual([{ keepText: true, edge: 0 }, 2]);
+  await now().commit(showing(2));
+  expect(said()).toEqual(NOTHING);
+  expect(contentRect(now().image!, now().recipe!)).toEqual(box);
+});
+
+test("Keep text cuts out again at once while Remove background is on, in one undo step, and follows Undo", async () => {
+  await now().setKeepText(false);
+  expect([runs.length, steps()]).toEqual([0, 0]);
+  await now().setKeepText(true);
+  await now().commit(cutOut(true));
+  await now().setKeepText(false);
+  expect(runs.map((r) => r.removeBackground!.keepText)).toEqual([true, false]);
+  expect([now().recipe!.removeBackground!.keepText, now().keepText, steps()]).toEqual([false, false, 2]);
+  now().undo();
+  expect([now().recipe!.removeBackground!.keepText, now().keepText]).toEqual([true, true]);
+  now().redo();
+  expect(now().keepText).toBe(false);
+});
+
+test("the notice of a save offers to show the file, and no other notice does", () => {
+  now().setNotice({ kind: "note", text: "Saved a.webp (9 KB)", saved: true });
+  expect(line()).toEqual({ text: "Saved a.webp (9 KB)", kind: "note", dismissable: true, saved: true });
+  now().setNotice({ kind: "note", text: "Opened 1 of 2" });
+  expect(line().saved).toBeUndefined();
 });
 
 test("a change that leaves no subject keeps Remove background on, and the next frame with one is cut again", async () => {
   await now().commit(cutOut(true));
   answer = (r) => (r.frame === 1 ? noSubject : found);
   await now().commit(showing(1));
-  expect(line()).toEqual({ text: "No subject found", kind: "note", dismissable: false });
+  expect(said()).toEqual(UNCUT);
   expect(now().recipe).toMatchObject({ frame: 1, removeBackground: { keepText: true } });
   // Uncut: all of the frame, with the pixels that were visible where they were.
   expect(contentRect(now().image!, now().recipe!)).toEqual({ x: 0, y: 0, width: 300, height: 300 });
   expect(now().recipe!.placement).toMatchObject({ x: 0, y: 0 });
   await now().commit(showing(2));
-  expect(line()).toEqual(NOTHING);
+  expect(said()).toEqual(NOTHING);
   expect(contentRect(now().image!, now().recipe!)).toEqual(box);
 });
 
@@ -149,6 +186,7 @@ const uncutFrame = async () => {
   await now().commit(showing(1));
 };
 const refused = async () => {
+  now().openImage(still);
   answer = () => noSubject;
   await now().commit(cutOut(true));
 };
@@ -174,10 +212,9 @@ const drag = () => {
   now().commitDraft();
 };
 
-const note = (text: string, dismissable = false) => ({ text, kind: "note", dismissable });
-const error = (text: string) => ({ text, kind: "error", dismissable: false });
+const error = (text: string, subjectless = false): ReturnType<typeof said> => ({ text, kind: "error", dismissable: false, subjectless });
 
-const LINES: [string, () => unknown, ReturnType<typeof line>][] = [
+const LINES: [string, () => unknown, ReturnType<typeof said>][] = [
   ["a failure", failed, error("Remove background failed")],
   ["a failure, then the retry that works", async () => (await failed(), (answer = () => found), await now().commit(cutOut(true))), NOTHING],
   [
@@ -185,7 +222,7 @@ const LINES: [string, () => unknown, ReturnType<typeof line>][] = [
     async () => {
       answer = enhanceFails;
       await now().commit(enhance);
-      expect(line()).toEqual(error("Enhance failed"));
+      expect(said()).toEqual(error("Enhance failed"));
       answer = () => found;
       await now().commit(enhance);
     },
@@ -194,32 +231,32 @@ const LINES: [string, () => unknown, ReturnType<typeof line>][] = [
   ["a failure whose change is kept", failedAndKept, error("Remove background failed")],
   ["Undo after it", async () => (await failedAndKept(), now().undo()), NOTHING],
   ["Undo and Redo back to it", async () => (await failedAndKept(), now().undo(), now().redo()), NOTHING],
-  ["a refused turn-on", refused, note("No subject found", true)],
-  ["a refused turn-on, dismissed", async () => (await refused(), now().dismissNotes()), NOTHING],
+  ["a refused turn-on", refused, UNCUT],
   ["a drag after a refused turn-on", async () => (await refused(), drag()), NOTHING],
   ["a nudge after a refused turn-on", async () => (await refused(), now().nudge(1, 0)), NOTHING],
   ["Manual after a refused turn-on", async () => (await refused(), now().manual()), NOTHING],
   ["Adjust after a refused turn-on", async () => (await refused(), now().adjust()), NOTHING],
   ["Revert after a refused turn-on", async () => (await refused(), now().revertToSuggestion()), NOTHING],
   ["another image after a refused turn-on", async () => (await refused(), now().openImage(image)), NOTHING],
-  ["an uncut frame", uncutFrame, note("No subject found")],
-  ["moving it about", async () => (await uncutFrame(), drag(), now().nudge(1, 0)), note("No subject found")],
+  ["an uncut frame", uncutFrame, UNCUT],
+  ["moving it about", async () => (await uncutFrame(), drag(), now().nudge(1, 0)), UNCUT],
   ["Undo to the cut frame", async () => (await uncutFrame(), now().undo()), NOTHING],
-  ["Redo onto the uncut frame", async () => (await uncutFrame(), now().undo(), now().redo()), note("No subject found")],
+  ["Redo onto the uncut frame", async () => (await uncutFrame(), now().undo(), now().redo()), UNCUT],
   ["Manual after an uncut frame", async () => (await uncutFrame(), now().manual()), NOTHING],
   ["Adjust after an uncut frame", async () => (await uncutFrame(), now().adjust()), NOTHING],
   ["Revert after an uncut frame", async () => (await uncutFrame(), now().revertToSuggestion()), NOTHING],
-  ["a failed Enhance on a frame without a subject", bothOnFrame2, error("Enhance failed · No subject found")],
+  ["a failed Enhance on a frame without a subject", bothOnFrame2, error("Enhance failed", true)],
   ["the next frame, with a subject, after that", async () => (await bothOnFrame2(), await now().commit(showing(2))), NOTHING],
   [
     "a refused turn-on whose Enhance failed too",
     async () => {
+      now().openImage(still);
       await now().commit(enhance);
       answer = (r) => (r.enhance.on ? enhanceFails() : noSubject);
       await now().commit(cutOut(true));
       expect(now().recipe).toMatchObject({ removeBackground: null, enhance: { on: true } });
     },
-    error("Enhance failed · No subject found"),
+    error("Enhance failed", true),
   ],
   [
     "a notice, a tool's failure and work going on share the line, red for the failure",
@@ -228,7 +265,7 @@ const LINES: [string, () => unknown, ReturnType<typeof line>][] = [
       now().setNotice({ kind: "note", text: "Opened 1 of 2" });
       now().setProgress({ download: "Downloading" });
     },
-    { text: "Opened 1 of 2 · Remove background failed · Downloading", kind: "error", dismissable: true },
+    { text: "Opened 1 of 2 · Remove background failed · Downloading", kind: "error", dismissable: true, subjectless: false },
   ],
   [
     "Dismiss leaves the error and the work",
@@ -243,10 +280,10 @@ const LINES: [string, () => unknown, ReturnType<typeof line>][] = [
 ];
 
 for (const [name, steps, expected] of LINES) {
-  test(`notice strip: ${name}`, async () => {
+  test(`what is said: ${name}`, async () => {
     now().setProgress({ download: undefined });
     await steps();
-    expect(line()).toEqual(expected);
+    expect(said()).toEqual(expected);
     now().setProgress({ download: undefined });
   });
 }
@@ -334,4 +371,16 @@ test("a failed model download is no longer shown once it is tried again, and an 
   const third = downloadModel();
   expect(now().notice?.text).toBe("Opened 1 of 2");
   await third;
+});
+
+test("the Keep text checkbox goes back when its run is abandoned and the picture stays", async () => {
+  await now().commit(cutOut(true));
+  const end = slow();
+  const run = now().setKeepText(false);
+  expect(now().keepText).toBe(false);
+  now().abandonRun();
+  expect(now().keepText).toBe(true);
+  end();
+  await run;
+  expect([now().recipe!.removeBackground!.keepText, now().keepText, steps()]).toEqual([true, true, 1]);
 });

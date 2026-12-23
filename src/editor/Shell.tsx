@@ -1,6 +1,7 @@
 // Layout A shell (spec 5): top toolbar and bottom Suggestion bar with the notice strip.
 // Every element that updates has a fixed size; only its contents change.
 import { Redo2, Undo2, X, ZoomIn, ZoomOut } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import type { Output } from "@/bindings/Output";
 import { save, zoomActual, zoomStep } from "./commands";
 import { IconButton } from "./IconButton";
 import { ZoomActualIcon } from "./icons";
+import { isMac } from "./scroll";
 import { currentView, noticeLine, useEditor } from "./store";
 import { MAX_ZOOM, MIN_ZOOM } from "./view";
 
@@ -74,12 +76,18 @@ export function Toolbar() {
 
 /** One line, fixed height, always present, blank when idle (spec 5.3). */
 function NoticeStrip() {
-  const { text, kind, dismissable } = useEditor(useShallow(noticeLine));
-  const { dismissNotes } = useEditor.getState();
+  const { text, kind, dismissable, saved } = useEditor(useShallow(noticeLine));
+  const { dismissNotes, setNotice } = useEditor.getState();
+  const showSaved = () => invoke("show_saved_file").catch((e) => setNotice({ kind: "error", text: String(e) }));
   return (
     <div className="flex h-8 min-w-0 flex-1 items-center gap-2 text-sm" role="status">
       {text && (
         <span title={text} className={cn("truncate tabular-nums", kind === "error" ? "text-destructive" : "text-muted-foreground")}>{text}</span>
+      )}
+      {saved && (
+        <Button variant="link" size="sm" className="px-0" onClick={showSaved}>
+          {isMac ? "Show in Finder" : "Show in folder"}
+        </Button>
       )}
       {dismissable && (
         <IconButton variant="ghost" size="icon-xs" label="Dismiss" onClick={dismissNotes}>

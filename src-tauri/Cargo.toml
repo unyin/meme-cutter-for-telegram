@@ -37,6 +37,7 @@ tempfile = "3.27.0"
 tauri-plugin-dialog = "2"
 tauri-plugin-shell = "2"
 tauri-plugin-store = "2"
+tauri-plugin-opener = "2.7.3"
 
 # Reads each scroll's phase, which WebKit hides (spec 5.2).
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -36,6 +36,10 @@ const PASTED_NAME: &str = "Pasted image";
 #[derive(Default)]
 struct SourceFile(Mutex<Option<PathBuf>>);
 
+/// The file last saved, for `show_saved_file`. Kept here, so the webview can't have just any path shown.
+#[derive(Default)]
+struct SavedFile(Mutex<Option<PathBuf>>);
+
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -200,22 +204,31 @@ pub struct SaveRequest {
 }
 
 #[tauri::command]
-async fn save_file(app: AppHandle, files: State<'_, Files>, source: State<'_, SourceFile>, request: SaveRequest) -> Result<SaveResult, String> {
+async fn save_file(app: AppHandle, files: State<'_, Files>, source: State<'_, SourceFile>, saved: State<'_, SavedFile>, request: SaveRequest) -> Result<SaveResult, String> {
     let SaveRequest { image_id, recipe, format, folder, name, replace } = request;
     let bytes = files.bytes(&Wanted { image_id, recipe }, format)?;
     let source = source.0.lock().unwrap().clone();
     let file_name = format!("{name}.{}", format.extension());
     let into = PathBuf::from(&folder);
+    let path = into.join(&file_name);
     let result = tauri::async_runtime::spawn_blocking(move || save::write(&into, &file_name, &bytes, source.as_deref(), replace))
         .await
         .map_err(|e| e.to_string())??;
-    if result == SaveResult::Saved
-        && let Err(e) = settings::set_save_folder(&app, &folder)
-    {
-        // The file is saved, which is what counts.
-        eprintln!("could not save the last folder: {e}");
+    if result == SaveResult::Saved {
+        *saved.0.lock().unwrap() = Some(path);
+        if let Err(e) = settings::set_save_folder(&app, &folder) {
+            // The file is saved, which is what counts.
+            eprintln!("could not save the last folder: {e}");
+        }
     }
     Ok(result)
+}
+
+/// Shows the file last saved, selected, in Finder or what the system has for it.
+#[tauri::command]
+async fn show_saved_file(saved: State<'_, SavedFile>) -> Result<(), String> {
+    let path = saved.0.lock().unwrap().clone().filter(|path| path.exists()).ok_or("The saved file is no longer there")?;
+    tauri_plugin_opener::reveal_item_in_dir(path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -259,7 +272,8 @@ pub fn run() {
         .on_menu_event(|app, event| menu::on_event(app, &event))
         .manage(Files::default())
         .manage(SourceFile::default())
-        .invoke_handler(tauri::generate_handler![open_file, clipboard_contents, open_clipboard_image, render, encode_file, save_folder, save_file, settings, tools, run_tools, download_enhance_model])
+        .manage(SavedFile::default())
+        .invoke_handler(tauri::generate_handler![open_file, clipboard_contents, open_clipboard_image, render, encode_file, save_folder, save_file, show_saved_file, settings, tools, run_tools, download_enhance_model])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

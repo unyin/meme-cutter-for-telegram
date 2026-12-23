@@ -121,7 +121,7 @@ File name · **Sticker / Pack Icon** switch · fixed-size **Undo / Redo** button
 
 ### 5.3 Bottom Suggestion bar [TKT-9, TKT-10]
 
-- Left: the **notice strip**. One line, fixed height, always present, blank when idle. Errors in red; notes neutral with an × to dismiss. Every notice in this spec uses it.
+- Left: the **notice strip**. One line, fixed height, always present, blank when idle. Errors in red; notes neutral with an × to dismiss. Notices use it, except where section 7 says otherwise.
 - Right: **Manual / Adjust / Revert to Suggestion** (greyed while the Suggestion is shown). [TKT-55, user]
 
 ### 5.4 Inspector (right, fixed width; opened by Adjust or Manual) [TKT-9, TKT-10, TKT-8]
@@ -136,7 +136,7 @@ Sections, top to bottom:
 3. **Size** — slider, Scale % box, drawn Height and Width boxes (both always shown, each editable, keeps proportions), **Fit**, **Fill**, each with its icon (a frame partly filled, a frame filled). [TKT-54, user]
 4. **Enhance** — row 1: 'Enhance' with a toggle switch. Row 2: four fixed-size segmented buttons **2× 4× 8× 16×**; the suggested factor is preselected and marked with a small dot; unavailable factors are greyed with the reason as a tooltip. Present with the same height on every OS (section 6.8). [TKT-12]
 5. **Position** — X, Y, **Center**, Overhang readout clockwise `T R B L` in px (amber when above 0).
-6. **Tools** — **Trim transparency** with its note beside it (6.5); Remove background + **Keep text** checkbox + **Edge** slider; **Crop…** / **Reset** (the crop) and four fixed-size icon buttons Rotate left, Rotate right, Flip horizontal, Flip vertical, all on one row; the size of the open crop box stands beside the section's title. [TKT-41, user]
+6. **Tools** — **Trim transparency** with its note beside it (6.5); Remove background + **Keep text** checkbox + **Edge** slider; **Crop…** / **Reset** (the crop) and four fixed-size icon buttons Rotate left, Rotate right, Flip horizontal, Flip vertical, all on one row; the size of the open crop box, or else 'No subject found', stands beside the section's title. [TKT-41, user]
 
 Number boxes commit on Enter and clamp to their range, and re-sync after every Enter (typing 600 into a 512 side snaps back to 512). [TKT-9 CMT-22]
 
@@ -196,10 +196,10 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 ### 6.7 Remove background (macOS 14+) [TKT-4, TKT-8]
 
 - Apple Vision subject lifting through the helper (section 14). All subjects found are kept.
-- **No subject**: turning Remove background on then changes nothing, and the note says why. Once it is on, a change (frame, Crop, turn, …) whose result has no subject keeps it on: that image is shown uncut, with the note, and a later one with a subject is cut again. Each frame is cut to its own box, so while it is on, changing the frame moves the Placement to keep the visible pixels still (4.4). [TKT-41]
+- **No subject**: turning Remove background on in a still image then changes nothing, and the note says why. In an animation it goes on all the same, so that the frames that do have a subject are cut. [TKT-41, user] Once it is on, a change (frame, Crop, turn, …) whose result has no subject keeps it on: that image is shown uncut, with the note, and a later one with a subject is cut again. Each frame is cut to its own box, so while it is on, changing the frame moves the Placement to keep the visible pixels still (4.4). [TKT-41]
 - **Keep text** checkbox, checked by default: Vision text-line boxes (accurate recogniser) are added to the subject mask, so captions survive, each line with its own background as a box.
-  - Toggling the checkbox runs nothing and is not an undo step.
-  - Each Remove background step records the Keep text value it ran with (a field in the Recipe). Re-runs caused by a Crop change use the recorded value, not the checkbox.
+  - While Remove background is on, toggling the checkbox cuts out again at once and is one undo step. While it is off, it runs nothing, is not an undo step, and is what turning Remove background on will take. [TKT-41, user]
+  - The value is a field of the Remove background step in the Recipe; the checkbox shows it, after Undo as well.
 - Notices: 'No subject found' (a normal result, e.g. screenshot memes); 'Preparing text recognition (first time only)', shown once a run takes 3 s, longer than any warm one (the first run took 30–53 s; an update of the helper at the same path stayed fast, 0.4 s [TKT-42]).
 - About 0.15 s per run once warm.
 - **Edge** slider, 0–3 px, default 0 [TKT-12]: shrinks the cut-out edge by N px and softens it over the same width, to remove halos. Done in Rust on the alpha channel (imageproc erode and blur) right after Remove background, so moving it never re-runs the helper. A Recipe field of the Remove background step; one undo step on release. Fixed size; disabled while Remove background is off.
@@ -218,7 +218,7 @@ Every change listed here is one undo step unless it says otherwise (section 8).
   The 256 px limit keeps the second pass's input at 1024 px or less, inside Apple's 1920 px input limit and clear of its blank-output bug. Two chained passes were probed in TKT-13 (40 px cartoon, 64 px transparent cut-out, 64 px photo with text, 256 px cartoon): no blank output, about 0.2–0.35 s for small inputs and about 1 s at 256 px. The user judged them clearer than one pass followed by Lanczos, so 8× and 16× stay as specified.
 - **Enhance is a toggle in the Recipe, not a one-off change.** It sits after Crop in the pipeline, so it always works from the original pixels and re-runs by itself whenever the Crop changes. Without a Crop, Trim cuts transparent edges before it, so a small picture with wide transparent edges counts as small. [TKT-41, user] An enhanced image is never enhanced again.
 - **Available** only while the image after Crop (or else Trim) is smaller than the target: longest side under 512 px (Sticker) or under 100 px (Pack Icon). Otherwise the toggle is off and disabled with 'Already large enough'. So its input is always under 512 px: re-runs take about 0.1–0.3 s warm; the worst cold first run measured 2.7 s (at 1080 px).
-- **Factor**: the **suggested** factor is the smallest one that brings the longest side to the target (512 or 100), and it carries a small dot. The Recipe stores 'suggested' until the user clicks a factor. A factor the user picked **sticks** across Crops. If a Crop makes it unavailable, it falls back to the suggested one. A bigger factor than the suggested one gives room to push parts of the image off the Canvas with the Size slider. Clicking a factor while the toggle is off turns Enhance on.
+- **Factor**: the **suggested** factor is the smallest one that brings the longest side to the target (512 or 100), and it carries a small dot. The Recipe stores 'suggested' until the user clicks a factor. A factor the user picked **sticks** across Crops. If a Crop makes it unavailable, it falls back to the suggested one. A bigger factor than the suggested one gives room to push parts of the image off the Canvas with the Size slider. Clicking a factor while the toggle is off turns Enhance on. While it is off all factors are dimmed, and the picked one keeps its blue border. [TKT-41, user]
 - **After Enhance turns on** (or the factor changes), the enhanced image counts as the new 100% and the content is **Fit** to the Canvas, centred. Enhance plus Fit is one undo step.
 - **A Crop that makes the image large enough turns Enhance off** (part of the same undo step as the Crop).
 - Toggle and factor changes are one undo step each.
@@ -233,9 +233,9 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 - Old macOS: disabled with the reason (e.g. 'Needs macOS 26 or later').
 - Windows and Linux: disabled with the tooltip 'Uses Apple's on-device tools, unavailable on this OS'.
 
-## 7. Notices (all in the notice strip)
+## 7. Notices (in the notice strip, but for the amber texts and the tooltip)
 
-Several at once share the line, joined with ' · ', in this order: the notice, what the last tool run came to, 'No subject found', work still going on (preparing text recognition, the model download). The line is red when any part is an error. × takes the notes away. What a tool run came to (a failure, a refused turn-on) goes with the next change, Undo, Redo, tool run or image; 'No subject found' under an uncut image has no × and shows exactly while that image is on screen. [TKT-41]
+Several at once share the line, joined with ' · ', in this order: the notice, what failed in the last tool run, work still going on (preparing text recognition, the model download). The line is red when any part is an error. × takes the notes away. What failed goes with the next change, Undo, Redo, tool run or image. 'No subject found' stands in the Tools section instead, where the user is looking: an uncut image looks as if the tool were off. It shows exactly while Remove background is on over an uncut image and no crop box is open; after a refused turn-on it goes as a failure does. [TKT-41, user]
 
 | Text | Kind | Source |
 |---|---|---|
@@ -248,10 +248,11 @@ Several at once share the line, joined with ' · ', in this order: the notice, w
 | 'Long animation: only the first N frames were loaded.' | note | import, over 1 GB of frames |
 | '<name> looks cut short: only N frames could be read.' | note | import, animation that breaks part-way or lacks its end marker |
 | decode error / too large (over 5120 px) | error | import |
-| 'No subject found' | note | Remove background: while it is on over an image without a subject, and when turning it on is refused |
+| 'No subject found' | amber text beside the Tools section's title [TKT-41, user] | Remove background: while it is on over an image without a subject, and when turning it on is refused |
 | 'Remove background failed' | error | Remove background, after a second try: macOS's text recognition can fail for a moment [TKT-41] |
 | 'Preparing text recognition (first time only)' | note | first Remove background |
-| 'Saved <name>.webp (N KB)' | note | Save |
+| 'Saved <name>.webp (N KB)', with a link 'Show in Finder' ('Show in folder' on other systems) that shows the file selected [TKT-41, user] | note | Save |
+| 'The saved file is no longer there' | error | that link, when the file was moved or deleted |
 | 'Enhance failed' | error | Enhance, also when it fails for an import's Suggestion |
 | 'Already large enough' | amber text beside the Enhance switch [TKT-41, user] | Enhance section |
 | '8× needs an image 256 px or smaller' | tooltip | Enhance section |
@@ -263,7 +264,7 @@ Several at once share the line, joined with ' · ', in this order: the notice, w
 - One history per image, capped at 100 steps, cleared when a new image opens.
 - One step per committed change: drag end, Enter commit, tool apply, turn/flip, Canvas change, frame change, Manual, Adjust while editing, Revert to Suggestion.
 - **Arrow nudges merge** with zundo `pause()`/`resume()`: the first nudge records a normal step, then history pauses; it resumes after 0.5 s without a nudge. Any other action (undo included) resumes first, so only nudges ever merge. (A debounced `handleSet` was rejected: it swallows other changes made within 0.5 s and stores the wrong past state, zundo issue #132.)
-- Not undo steps: the Keep text checkbox, view zoom and pan.
+- Not undo steps: the Keep text checkbox while Remove background is off, view zoom and pan.
 
 ## 9. Save [TKT-1, TKT-9, TKT-10, TKT-11]
 

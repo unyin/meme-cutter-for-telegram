@@ -77,7 +77,8 @@ pub enum EnhanceFactor {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct RemoveBackground {
-    /// The Keep text value this step ran with, not the checkbox's current value (spec 6.7).
+    /// Whether lines of text are kept too. While this step is on, the Keep text checkbox shows and changes this
+    /// value (spec 6.7).
     pub keep_text: bool,
     /// Edge slider, 0–3 px.
     pub edge: u8,

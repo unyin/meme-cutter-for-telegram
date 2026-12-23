@@ -2,7 +2,8 @@
 
 export type RemoveBackground = { 
 /**
- * The Keep text value this step ran with, not the checkbox's current value (spec 6.7).
+ * Whether lines of text are kept too. While this step is on, the Keep text checkbox shows and changes this
+ * value (spec 6.7).
  */
 keepText: boolean, 
 /**

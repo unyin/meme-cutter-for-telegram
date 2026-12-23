@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Recipe } from "@/bindings/Recipe";
 import type { ToolsAnswer } from "@/bindings/ToolsAnswer";
 
-/** The notice texts for what an import and `run_tools` can come to (spec 7). */
+/** The texts for what an import and `run_tools` can come to (spec 7). */
 export const NO_SUBJECT = "No subject found";
 export const ENHANCE_FAILED = "Enhance failed";
 export const PREPARING = "Preparing text recognition (first time only)";

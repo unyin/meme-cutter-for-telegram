@@ -13,10 +13,11 @@ import {
   contentRect, cropped, drawnRect, fitted, lockedSide, move, type Side, STICKER_SIDE, timesLarger, toolsKey, untouched, withCanvasSide,
   withEnhanceSettled, withOutput, withRemoveBackground,
 } from "./geometry";
-import { ENHANCE_FAILED, NO_SUBJECT, runTools } from "./tools";
+import { ENHANCE_FAILED, runTools } from "./tools";
 import { fitView, type View, type Viewport, withinReach } from "./view";
 
-export type Notice = { kind: "error" | "note"; text: string };
+/** `saved`: it is about the file just saved, and offers to show it in its folder. */
+export type Notice = { kind: "error" | "note"; text: string; saved?: true };
 
 /** 'suggestion': the Suggestion is shown, inspector hidden. 'editing': after Manual or Adjust, inspector always open. */
 export type Phase = "suggestion" | "editing";
@@ -52,11 +53,10 @@ type EditorState = {
   /** The Recipe of this image last written to a file; `null` before the first save. */
   saved: Recipe | null;
   notice: Notice | null;
-  /**
-   * What a tool run came to that the Recipe can't tell: a tool failed, or turning Remove background on was refused.
-   * The next committed change, undo, redo, tool run or image takes it away.
-   */
+  /** What failed in the last tool run. Goes with the next change, Undo, Redo, run or image. */
   toolNotice: Notice | null;
+  /** Remove background was just refused: a still image without a subject. Goes likewise. */
+  refused: boolean;
   progress: Progress;
   /** True while an image is being loaded. */
   loading: boolean;
@@ -64,7 +64,7 @@ type EditorState = {
   run: number | null;
   /** Which Mac tools work here; `null` until the app has asked. */
   tools: Tools | null;
-  /** The Keep text checkbox. Not an edit: Remove background takes its value when it is turned on (spec 6.7). */
+  /** The Keep text checkbox: the Recipe's value while Remove background is on, else what turning it on will take. */
   keepText: boolean;
   /** `null` is Fit: it follows the window's size. */
   view: View | null;
@@ -126,11 +126,15 @@ type EditorState = {
   setViewport: (viewport: Viewport) => void;
   setSettings: (settings: Settings) => void;
   setTools: (tools: Tools) => void;
-  setKeepText: (keepText: boolean) => void;
+  /** With Remove background on this is an edit, which cuts out again (spec 6.7). */
+  setKeepText: (keepText: boolean) => void | Promise<void>;
 };
 
 /** No Crop tool on screen, and nothing of it left over. */
 const NO_CROP = { cropBox: null, appliedBox: null, cropDrag: false };
+
+/** Nothing to say about the last tool run. */
+const NO_OUTCOME = { toolNotice: null, refused: false };
 
 /**
  * While an image loads or a tool runs, the UI is inert and no change starts, so no edit can be made and then
@@ -138,25 +142,27 @@ const NO_CROP = { cropBox: null, appliedBox: null, cropDrag: false };
  */
 export const isBusy = (s: Pick<EditorState, "loading" | "run">) => s.loading || s.run !== null;
 
-const NO_SUBJECT_NOTE: Notice = { kind: "note", text: NO_SUBJECT };
+/** `next`, said after `before` if there is one: one change can meet both failures. */
+const followedBy = (before: Notice | null, next: string): Notice => ({ kind: "error", text: before ? `${before.text} · ${next}` : next });
 
-/** `next`, said after `before` if there is one: a change can meet both, and is an error if either is. */
-const followedBy = (before: Notice | null, next: Notice): Notice =>
-  before ? { kind: before.kind === "error" ? "error" : next.kind, text: `${before.text} · ${next.text}` } : next;
+/** `dismissable`: there is a note the user can take away. `saved`: as in `Notice`. */
+type Line = Notice & { dismissable: boolean };
 
 /**
- * The notice strip's one line (spec 7): the notice, what the last tool run came to, that there is no subject, then
- * the work still going on. 'No subject found' under an uncut image is worked out from the committed Recipe, so
- * nothing ever has to take it back.
+ * Whether the Tools section says 'No subject found' (spec 6.7): Remove background is on over an uncut image, or was
+ * just refused. The first is worked out from the committed Recipe, so nothing ever has to take it back.
  */
-export function noticeLine({ notice, toolNotice, progress, image, recipe }: Pick<EditorState, "notice" | "toolNotice" | "progress" | "image" | "recipe">) {
-  const uncut = image && recipe?.removeBackground && image.noSubject.has(toolsKey(image, recipe));
-  const said = [notice, toolNotice, uncut ? NO_SUBJECT_NOTE : null].filter((n) => n !== null);
+export const withoutSubject = ({ image, recipe, refused }: Pick<EditorState, "image" | "recipe" | "refused">) =>
+  refused || (image !== null && recipe !== null && recipe.removeBackground !== null && image.noSubject.has(toolsKey(image, recipe)));
+
+/** The notice strip's one line (spec 7): the notice, what failed in the last tool run, then the work still going on. */
+export function noticeLine({ notice, toolNotice, progress }: Pick<EditorState, "notice" | "toolNotice" | "progress">): Line {
+  const said = [notice, toolNotice].filter((n) => n !== null);
   return {
     text: [...said.map((n) => n.text), progress.preparing, progress.download].filter(Boolean).join(" · "),
     kind: said.some((n) => n.kind === "error") ? "error" : "note",
-    /** Whether there is a note the user can take away. */
-    dismissable: notice?.kind === "note" || toolNotice?.kind === "note",
+    dismissable: notice?.kind === "note",
+    saved: notice?.saved,
   };
 }
 
@@ -207,6 +213,8 @@ export const useEditor = create<EditorState>()(
         set((s) => ({
           draft: null,
           toolNotice,
+          refused: false,
+          keepText: recipe.removeBackground?.keepText ?? s.keepText,
           phase,
           lock: lockedSide(recipe.canvas, s.lock),
           ...(same(recipe, s.recipe) ? {} : { recipe }),
@@ -215,11 +223,13 @@ export const useEditor = create<EditorState>()(
 
       /**
        * Settles on `next`, whose tools have run, with the `failure` met on the way. Without a subject Remove
-       * background stays on over an uncut image, but turning it on changes nothing (spec 6.7).
+       * background stays on over an uncut image. Turning it on changes nothing then, but in an animation it goes on
+       * all the same, for the frames that do have a subject (spec 6.7).
        */
       const land = (image: Opened, before: Recipe, next: Recipe, phase: Phase, after?: () => void, failure: Notice | null = null) => {
-        if (next.removeBackground && !before.removeBackground && image.noSubject.has(toolsKey(image, next))) {
-          return set({ toolNotice: followedBy(failure, NO_SUBJECT_NOTE) });
+        const still = image.trimBoxes.length === 1;
+        if (still && next.removeBackground && !before.removeBackground && image.noSubject.has(toolsKey(image, next))) {
+          return set({ toolNotice: failure, refused: true });
         }
         settle(next, phase, failure);
         after?.();
@@ -238,7 +248,7 @@ export const useEditor = create<EditorState>()(
         if (image.cuts.has(key) || (!next.removeBackground && timesLarger(image, next) === 1)) return land(image, before, next, phase, after, failure);
         endNudges();
         const run = ++runs;
-        set({ run, toolNotice: null });
+        set({ run, ...NO_OUTCOME });
         /** False once the run is abandoned, or has been followed by another: it must leave no trace then. */
         const current = () => get().run === run;
         const withoutEnhance = () => {
@@ -250,7 +260,7 @@ export const useEditor = create<EditorState>()(
             (answer) => {
               if (!current()) return;
               if (answer.kind === "enhanceFailed") {
-                const failed = followedBy(failure, { kind: "error", text: ENHANCE_FAILED });
+                const failed = followedBy(failure, ENHANCE_FAILED);
                 return before.enhance.on ? arrive(withoutEnhance, phase, after, failed) : set({ toolNotice: failed });
               }
               image.cuts.set(key, answer.trimBox);
@@ -259,7 +269,7 @@ export const useEditor = create<EditorState>()(
             },
             (e) => {
               if (!current()) return;
-              const failed = followedBy(failure, { kind: "error", text: String(e) });
+              const failed = followedBy(failure, String(e));
               if (!before.removeBackground || !next.removeBackground) return set({ toolNotice: failed });
               return arrive(() => withRemoveBackground(image, make(), null), phase, after, failed);
             },
@@ -274,8 +284,9 @@ export const useEditor = create<EditorState>()(
         // With the Crop tool open, Undo only closes it.
         if (get().cropBox) return set(NO_CROP);
         endNudges();
-        set({ draft: null, appliedBox: null, toolNotice: null });
+        set({ draft: null, appliedBox: null, ...NO_OUTCOME });
         history()[direction]();
+        set((s) => ({ keepText: s.recipe?.removeBackground?.keepText ?? s.keepText }));
       };
 
       return {
@@ -288,7 +299,7 @@ export const useEditor = create<EditorState>()(
         saveOpen: false,
         saved: null,
         notice: null,
-        toolNotice: null,
+        ...NO_OUTCOME,
         progress: {},
         loading: false,
         run: null,
@@ -306,7 +317,7 @@ export const useEditor = create<EditorState>()(
           // Rust has tried out their Enhance. Nothing is cut out in them, so the box is never looked at.
           for (const r of [recipe, packIcon]) image.cuts.set(toolsKey(image, r), contentRect(image, r));
           const toolNotice: Notice | null = opened.enhanceFailed ? { kind: "error", text: ENHANCE_FAILED } : null;
-          set({ image, recipe, toolNotice, draft: null, phase: "suggestion", lock: lockedSide(recipe.canvas, "width"), saveOpen: false, saved: null, ...NO_CROP });
+          set({ image, recipe, toolNotice, refused: false, draft: null, phase: "suggestion", lock: lockedSide(recipe.canvas, "width"), saveOpen: false, saved: null, ...NO_CROP });
           history().clear();
         },
         commit: (change) => {
@@ -323,7 +334,7 @@ export const useEditor = create<EditorState>()(
           if (!recipe || draft || isBusy(get())) return;
           clearTimeout(nudgeTimer);
           // The first nudge records a step as usual; the ones after it change the same step.
-          set({ recipe: move(recipe, dx, dy), toolNotice: null });
+          set({ recipe: move(recipe, dx, dy), ...NO_OUTCOME });
           history().pause();
           nudgeTimer = setTimeout(() => history().resume(), NUDGE_PAUSE_MS);
         },
@@ -372,11 +383,16 @@ export const useEditor = create<EditorState>()(
         closeSave: () => set({ saveOpen: false }),
         markSaved: (saved) => set({ saved }),
         setNotice: (notice) => set({ notice }),
-        dismissNotes: () =>
-          set((s) => ({ ...(s.notice?.kind === "note" && { notice: null }), ...(s.toolNotice?.kind === "note" && { toolNotice: null }) })),
+        dismissNotes: () => set((s) => (s.notice?.kind === "note" ? { notice: null } : {})),
         setProgress: (progress) => set((s) => ({ progress: { ...s.progress, ...progress } })),
         setLoading: (loading) => set({ loading }),
-        abandonRun: () => set((s) => ({ run: null, progress: { ...s.progress, preparing: undefined } })),
+        abandonRun: () =>
+          set((s) => ({
+            run: null,
+            progress: { ...s.progress, preparing: undefined },
+            // The checkbox moves before its run is done.
+            keepText: s.recipe?.removeBackground?.keepText ?? s.keepText,
+          })),
         setView: (change) =>
           set((s) => {
             const view = currentView(s);
@@ -393,7 +409,12 @@ export const useEditor = create<EditorState>()(
         setViewport: (viewport) => set({ viewport }),
         setSettings: (settings) => set({ settings }),
         setTools: (tools) => set({ tools }),
-        setKeepText: (keepText) => set({ keepText }),
+        setKeepText: (keepText) => {
+          if (isBusy(get())) return;
+          set({ keepText });
+          if (!get().recipe?.removeBackground) return;
+          return get().commit((r, image) => withRemoveBackground(image, r, r.removeBackground && { ...r.removeBackground, keepText }));
+        },
       };
     },
     {

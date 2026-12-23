@@ -9,7 +9,7 @@ import { clamp } from "./geometry";
 import { useEditor } from "./store";
 import { pan, zoomTo } from "./view";
 
-const isMac = navigator.userAgent.includes("Mac");
+export const isMac = navigator.userAgent.includes("Mac");
 
 /** Zoom factor for one wheel notch. */
 const NOTCH = 1.1;

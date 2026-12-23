@@ -100,7 +100,7 @@ function SaveForm({ image, recipe, saving, setSaving }: { image: OpenedImage; re
       if (outcome === "saved") {
         markSaved(recipe);
         closeSave();
-        setNotice({ kind: "note", text: `Saved ${fileName}.${format} (${kb(card.size)})` });
+        setNotice({ kind: "note", text: `Saved ${fileName}.${format} (${kb(card.size)})`, saved: true });
       } else if (outcome === "isSource") {
         setProblem("That is the original image, which is never overwritten. Change the name or the folder.");
       }
