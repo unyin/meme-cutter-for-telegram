@@ -18,7 +18,7 @@ After that, from the user's own use: Remove background finds small subjects by a
 
 ## The app (from TKT-17)
 
-- Run: `bun install`, then `bun tauri dev`. Tests: `bun run test` (bun tests in `src/`, then `cargo test`). After changing a Rust type with `#[ts(export)]`: `bun run bindings` (writes `src/bindings/`, committed).
+- Run: `bun install`, then `bun tauri dev`. `src-tauri/target` was deleted on 2026-12-23 (it had grown to 31 GB), so the next build compiles everything once. Tests: `bun run test` (bun tests in `src/`, then `cargo test`). After changing a Rust type with `#[ts(export)]`: `bun run bindings` (writes `src/bindings/`, committed).
 - Rust, import (`src-tauri/src/`): `import.rs` (bytes → upright sRGB frames + notes), `clipboard.rs` (what Cmd+V finds), `suggestion.rs` (the Suggestion for each output), `lib.rs` (commands `open_file`, `clipboard_contents`, `open_clipboard_image`, `render`, `encode_file`, `save_folder`, `save_file`, `show_saved_file`, `settings`, `tools`, `run_tools`, `download_enhance_model`). An import tries out the Suggestion's Enhance (`enhanceFailed` when it fails) and puts its new `Pipeline` in place as its last step.
 - Rust, save: `encode.rs` (pixels → WebP or PNG under the cap; the Telegram rule tests are here), `save.rs` (holds the open dialog's two encoded files, so the bytes written are the ones whose size is shown; writes them, never over the Source Image, and replaces another file by renaming a finished one over it). `encode_file` takes the pixels from the worker and encodes on a thread of its own.
 - Rust, core: `recipe.rs` (the Recipe, ts-rs), `pipeline.rs` (stage order + per-stage cache; Enhance and Remove background call the helper, and without a subject Remove background passes the image on, with Edge and the second Trim off; `run_tools` runs up to Edge and answers `ToolsAnswer`; `compose` is the export, which Save encodes), `worker.rs` (one worker: `request` is the latest-only slot for renders, `request_kept` is for jobs that must not be dropped, such as imports and the pixels for Save; a job that panics answers with an error and the worker carries on, so never set `panic = "abort"`).
@@ -73,6 +73,8 @@ The global `decision-round` skill (in `~/.claude/skills/`, not in this repo) hol
 
 ## Standing rules
 
+- Build files don't pile up: use one scratch copy of the app at most, delete it at the end of the session, and tell the user when `src-tauri/target` is over about 10 GB (user, 2026-12-23).
+- The folders `spm-wt` and `stickerpack-maker` beside this repo are an earlier, abandoned version. The user may still draw on them: never delete or change them.
 - When a ticket is finished, stop. Start the next one only when the user clearly says so; an answer to a side question is not a yes (user, 2026-12-23).
 - Existing libraries first. Bespoke code only for the pieces in spec section 16; anything new gets named and justified (ticket comment) and goes in `LIBRARIES.md`.
 - GPL/AGPL allowed, but the repo licence would switch; currently everything is permissive and the repo is MIT.
