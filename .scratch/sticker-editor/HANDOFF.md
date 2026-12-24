@@ -1,6 +1,6 @@
 # Handoff: Meme Cutter build
 
-Last session: 2026-12-24 (second of the day). Release (TKT-47) is in progress: the new icon is in the app (TKT-50 completed) and all four CI builds succeeded (TKT-49 completed); see 'Release' below. The probe (TKT-13) and the app skeleton (TKT-17) are completed. Import (TKT-23) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed. The Editor (TKT-29) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed, except the mouse wheel and middle button, which wait for the user's mouse (TKT-53, from the week of 2026-12-28).
+Last session: 2026-12-24 (third of the day). Release (TKT-47) is completed: draft release v0.1.0 was rebuilt with the new icon (all four builds) and the user's hand test of the Apple silicon .dmg passed; see 'Release' below. The probe (TKT-13) and the app skeleton (TKT-17) are completed. Import (TKT-23) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed. The Editor (TKT-29) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed, except the mouse wheel and middle button, which wait for the user's mouse (TKT-53, from the week of 2026-12-28).
 
 The user's own look over the interface is done too: icons and lock symbols (TKT-54), zoom buttons and no Confirm button (TKT-55), one shared fade and no lag (TKT-56). All three went through `review-cycle` (3 rounds) and the user's hand test passed.
 
@@ -13,16 +13,15 @@ After that, from the user's own use: Remove background finds small subjects by a
 ## Start the next session here
 
 1. Run the `session-start` skill: it handles the board, checks these notes against git and Trekker, and briefs the user on the next ticket.
-2. The next ticket is **TKT-47** (Release), in progress. What is left needs the user's yes, step by step (user, 2026-12-24: not done this session, on purpose): delete the draft release v0.1.0, push `main` if it isn't pushed yet, run the Release workflow, then the user's hand test. Skip TKT-52 and TKT-53 (mouse checks) until the user has their mouse.
+2. All seven milestones are completed. Open: a spinner while a tool works (idea raised by the user after the hand test, 2026-12-24; see TKT-47 comments), and TKT-52 and TKT-53 (mouse checks), which wait for the user's mouse (week of 2026-12-28). Start nothing without the user's yes.
 
 ## Release (TKT-47), as it stands
 
 - **Icon (TKT-50), completed** in `fcbebb4`: a white sticker being cut from white paper by a craft knife, seen at a 3/4 angle, in Telegram blue, white and off-white only. Every choice is a user comment on TKT-50 (CMT-197 onwards). The SVG is `src-tauri/icons/app-icon.svg`; its generator is `.scratch/sticker-editor/icon-drafts/sticker-cut.py` (run `ZOOM=1.36 TX=519.2 TIPBACK=200 KSCALE=1.2 python3 -I sticker-cut.py <folder>` and take `depth-dashed.svg`; it reproduces the icon byte for byte). `knife-1` and `knife-2-rejected` in the same folder are discarded drafts: never build on them.
   - To change the icon: show the user the picture first (served with `python3 -m http.server`, large and at 128/64/32/16 px on light and dark), get a yes, then copy the SVG over `src-tauri/icons/app-icon.svg`, run `bunx tauri icon src-tauri/icons/app-icon.svg -o <temporary folder>` and copy over only the files `git ls-files src-tauri/icons` lists.
 - **CI (TKT-49), completed**: `.github/workflows/release.yml`, started by hand (`workflow_dispatch`; pushing builds nothing). The first run (https://github.com/unyin/meme-cutter-for-telegram/actions/runs/51585828613, at d2b3032) built all four: Apple silicon, Intel Mac, Windows, Linux. Only Apple silicon has to work (user); whether the others run without the helper is unchecked and accepted.
-- **Draft release v0.1.0** still has the OLD icon and is not published. To rebuild at the same version: delete the draft first (its tag stays on the old commit), then run the workflow. Ask the user before deleting, before each push, and before starting the workflow.
-- **Local build with the new icon** exists: `src-tauri/target/aarch64-apple-darwin/release/bundle/` (`macos/Meme Cutter.app`, `dmg/Meme Cutter_0.1.0_aarch64.dmg`); signature valid, bundled icon matches. `src-tauri/target` is 1.7 GB.
-- **The user's hand test is not done**: download the `.dmg` from the rebuilt draft, Open Anyway, icon in the Dock, About box, Remove background and Enhance, save.
+- **Draft release v0.1.0** was rebuilt with the new icon (run 51602785515, all four succeeded, about 41 minutes; target `5b1f525`, 9 files). Not published: publishing was not asked. A draft has no git tag, so to rebuild at the same version just delete the draft, then run the workflow. Ask the user before deleting, before each push, and before starting the workflow.
+- **The user's hand test passed** (2026-12-24): Open Anyway, icon in the Dock, About box, Remove background and Enhance, save.
 - To build locally as GitHub does: `CI=true bunx tauri build --target aarch64-apple-darwin` (about 2 minutes, even from an empty `target`; `CI=true` keeps the disk image step from opening Finder windows).
 - Rendering SVG on this Mac: there is no rsvg, resvg, ImageMagick or cairosvg. `qlmanage -t -s <px> -o <dir> file.svg` works (Quick Look; it crops a non-square SVG to a square), and so does `sips -s format png icon.icns --out x.png` to look at a bundled icon. `tauri icon` renders with its own resvg, which matched Quick Look.
 
@@ -56,7 +55,7 @@ After that, from the user's own use: Remove background finds small subjects by a
   | TKT-29 | Editor (completed) | TKT-23 |
   | TKT-36 | Save (completed) | TKT-29 |
   | TKT-41 | macOS tools (completed) | TKT-29, TKT-13 |
-  | TKT-47 | Release (in progress: icon and CI done; rebuild and hand test left) | none |
+  | TKT-47 | Release (completed; TKT-52, the MX check, stays open for the mouse) | none |
 
   Subtasks share the TKT number sequence, which is why the milestone numbers jump.
 - **Planning history**: epic `MAP-1` (completed), tickets TKT-1 to TKT-12. Every decision is already in the spec; read a ticket's comments only to learn *why* something was decided.
