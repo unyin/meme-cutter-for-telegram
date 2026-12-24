@@ -1,6 +1,6 @@
 # Handoff: Meme Cutter build
 
-Last session: 2026-12-23. The probe (TKT-13) and the app skeleton (TKT-17) are completed. Import (TKT-23) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed. The Editor (TKT-29) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed, except the mouse wheel and middle button, which wait for the user's mouse (TKT-53, from the week of 2026-12-28).
+Last session: 2026-12-24. Release (TKT-47) is in progress: see 'Release' below. The probe (TKT-13) and the app skeleton (TKT-17) are completed. Import (TKT-23) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed. The Editor (TKT-29) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed, except the mouse wheel and middle button, which wait for the user's mouse (TKT-53, from the week of 2026-12-28).
 
 The user's own look over the interface is done too: icons and lock symbols (TKT-54), zoom buttons and no Confirm button (TKT-55), one shared fade and no lag (TKT-56). All three went through `review-cycle` (3 rounds) and the user's hand test passed.
 
@@ -13,12 +13,23 @@ After that, from the user's own use: Remove background finds small subjects by a
 ## Start the next session here
 
 1. Run the `session-start` skill: it handles the board, checks these notes against git and Trekker, and briefs the user on the next ticket.
-2. `trekker ready`: pick the ticket the user names, else the lowest id. **TKT-47** (Release) is the only milestone left. It is not started: brief the user and wait for a clear yes, also for its local preparation. Read its comments first; the GitHub workflow permissions are set (TKT-48), there is no README and no workflow yet; skip TKT-53 (mouse test) until the user has their mouse. Completed: TKT-57 (UI fixes), TKT-58 (small subjects), TKT-41 (macOS tools), TKT-36 (Save), TKT-29 (Editor), TKT-23 (Import), TKT-13 (8×/16× stay as two Apple passes, divide once after both; spec 6.8) and TKT-17 (Skeleton).
-3. `trekker task update TKT-n -s in_progress`, then read the ticket (`trekker task show`, `trekker subtask list`, `trekker comment list`) and the spec sections it names.
+2. The next ticket is **TKT-47** (Release), in progress; the user stopped in the middle of the app icon (TKT-50). Read 'Release' below and the comments on TKT-47, TKT-49 and TKT-50 first. Skip TKT-52 and TKT-53 (mouse checks) until the user has their mouse.
+
+## Release (TKT-47), as it stands
+
+- **Icon (TKT-50), open.** The user doesn't like the icon that is in the app and in the draft release (a smiling sticker, `src-tauri/icons/app-icon.svg`). What they asked for, in their words: "a sticker being cut out of a piece of paper by a crafts knife" (X-Acto knife), "in the telegram color scheme", the sticker "just a generic rounded-corner square", no cat.
+  - Start from `.scratch/sticker-editor/icon-drafts/knife-1.svg` (`knife-1.png` shows it). Their one correction to it: "the knife's blade is in the wrong direction for the cut". **Flip only the blade.** The paper, the sticker, the finished cut and the dashed line stay exactly as they are.
+  - `knife-2-rejected` is the last agent's mistake: it swapped the cut and the dashed line and left the blade alone. The user stopped the session over it. Don't build on it.
+  - Change only what the user names, and ask about anything they left open instead of filling it in. Show the picture, get a yes, and only then put it in the app: copy the SVG over `src-tauri/icons/app-icon.svg`, run `bunx tauri icon src-tauri/icons/app-icon.svg -o <temporary folder>` and copy over only the files that `git ls-files src-tauri/icons` lists (it also makes iOS and Android folders).
+- **Done and pushed** (9677251): the workflow `.github/workflows/release.yml`, ad-hoc signing, the full name in the About box, the README. `review-cycle` converged and all tests passed afterwards.
+- **First GitHub run**: https://github.com/unyin/meme-cutter-for-telegram/actions/runs/51585828613. Both Mac builds succeeded, about 10 minutes each. Windows was still building and Linux was queued when these notes were written: check them. Only Apple silicon has to work (user, 2026-12-24); the others are of minor importance.
+- **Draft release v0.1.0** exists with the old icon; it is not published. The `.dmg` from GitHub was downloaded and checked (signature, helper, icon file). For a rebuild at the same version, delete the draft first (its tag stays on the old commit); ask the user before that, and before each push.
+- **The user's hand test is not done**: download the `.dmg` from the draft, Open Anyway, icon in the Dock, About box, Remove background and Enhance, save. It is best done on the build with the new icon.
+- To build locally as GitHub does: `CI=true bunx tauri build --target aarch64-apple-darwin` (about 2 minutes from nothing; `CI=true` keeps the disk image step from opening Finder windows).
 
 ## The app (from TKT-17)
 
-- Run: `bun install`, then `bun tauri dev`. `src-tauri/target` was deleted on 2026-12-23 (it had grown to 31 GB), so the next build compiles everything once. Tests: `bun run test` (bun tests in `src/`, then `cargo test`). After changing a Rust type with `#[ts(export)]`: `bun run bindings` (writes `src/bindings/`, committed).
+- Run: `bun install`, then `bun tauri dev`. `src-tauri/target` was deleted on 2026-12-24, so the next build compiles everything once. Tests: `bun run test` (bun tests in `src/`, then `cargo test`). After changing a Rust type with `#[ts(export)]`: `bun run bindings` (writes `src/bindings/`, committed).
 - Rust, import (`src-tauri/src/`): `import.rs` (bytes → upright sRGB frames + notes), `clipboard.rs` (what Cmd+V finds), `suggestion.rs` (the Suggestion for each output), `lib.rs` (commands `open_file`, `clipboard_contents`, `open_clipboard_image`, `render`, `encode_file`, `save_folder`, `save_file`, `show_saved_file`, `settings`, `tools`, `run_tools`, `download_enhance_model`). An import tries out the Suggestion's Enhance (`enhanceFailed` when it fails) and puts its new `Pipeline` in place as its last step.
 - Rust, save: `encode.rs` (pixels → WebP or PNG under the cap; the Telegram rule tests are here), `save.rs` (holds the open dialog's two encoded files, so the bytes written are the ones whose size is shown; writes them, never over the Source Image, and replaces another file by renaming a finished one over it). `encode_file` takes the pixels from the worker and encodes on a thread of its own.
 - Rust, core: `recipe.rs` (the Recipe, ts-rs), `pipeline.rs` (stage order + per-stage cache; Enhance and Remove background call the helper, and without a subject Remove background passes the image on, with Edge and the second Trim off; `run_tools` runs up to Edge and answers `ToolsAnswer`; `compose` is the export, which Save encodes), `worker.rs` (one worker: `request` is the latest-only slot for renders, `request_kept` is for jobs that must not be dropped, such as imports and the pixels for Save; a job that panics answers with an error and the worker carries on, so never set `panic = "abort"`).
@@ -46,7 +57,7 @@ After that, from the user's own use: Remove background finds small subjects by a
   | TKT-29 | Editor (completed) | TKT-23 |
   | TKT-36 | Save (completed) | TKT-29 |
   | TKT-41 | macOS tools (completed) | TKT-29, TKT-13 |
-  | TKT-47 | Release | TKT-36, TKT-41, TKT-57 |
+  | TKT-47 | Release (in progress) | none |
 
   Subtasks share the TKT number sequence, which is why the milestone numbers jump.
 - **Planning history**: epic `MAP-1` (completed), tickets TKT-1 to TKT-12. Every decision is already in the spec; read a ticket's comments only to learn *why* something was decided.
@@ -61,7 +72,7 @@ After that, from the user's own use: Remove background finds small subjects by a
 
 ## Before the user tests by hand
 
-- Always run `review-cycle` until it converges first, then hand over a short manual checklist (user rule, 2026-12-22). Models the user set: reviewers Opus at medium effort, fixes Sonnet at high effort.
+- Run `review-cycle` until it converges first, then the automated tests (user, 2026-12-24), then hand over a short manual checklist (user rule, 2026-12-22). Models the user set: reviewers Opus at medium effort, fixes Sonnet at high effort.
 - Don't edit code while the user has the app open: live reload resets their session. Make and test the change in a scratch copy (`git archive HEAD`), then apply it as a patch once they have quit.
 
 ## How the user likes decisions asked
@@ -73,6 +84,7 @@ The global `decision-round` skill (in `~/.claude/skills/`, not in this repo) hol
 
 ## Standing rules
 
+- When the user dislikes a design, ask what they want before making anything. When they name a fault, change that and nothing else (user, 2026-12-24).
 - Build files don't pile up: use one scratch copy of the app at most, delete it at the end of the session, and tell the user when `src-tauri/target` is over about 10 GB (user, 2026-12-23).
 - The folders `spm-wt` and `stickerpack-maker` beside this repo are an earlier, abandoned version. The user may still draw on them: never delete or change them.
 - When a ticket is finished, stop. Start the next one only when the user clearly says so; an answer to a side question is not a yes (user, 2026-12-23).
