@@ -2,7 +2,7 @@
 //! The webview owns the Recipe, so it carries out the commands; the menu only names them.
 
 use serde::Serialize;
-use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
+use tauri::menu::{AboutMetadata, CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 use ts_rs::TS;
 
@@ -94,6 +94,15 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         Ok(None)
     };
     let separator = || PredefinedMenuItem::separator(app);
+
+    // The app's short name everywhere, but its full name in the About box (spec 1). In Tauri's default menu,
+    // About is the first item of that submenu, which is why `remove_at(0)` takes it out.
+    let info = app.package_info();
+    if let Some(about_menu) = submenu(if cfg!(target_os = "macos") { &info.name } else { "Help" })? {
+        about_menu.remove_at(0)?;
+        let about = AboutMetadata { name: Some("Meme Cutter for Telegram".into()), version: Some(info.version.to_string()), ..Default::default() };
+        about_menu.prepend(&PredefinedMenuItem::about(app, Some(&format!("About {}", info.name)), Some(about))?)?;
+    }
 
     // Some systems' default menu has no File or View.
     let file = match submenu("File")? {

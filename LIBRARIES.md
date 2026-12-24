@@ -40,6 +40,7 @@ Every third-party library, model and platform framework the app uses, with its l
 | Geist font (`@fontsource-variable/geist`) | 5.3.1 | OFL-1.1 | No (the OFL covers the font files only, not the app) | UI font | `src/index.css` | n/a |
 | @napi-rs/canvas (`@napi-rs/canvas`) | 1.2.1 | MIT | No | Tests only (not shipped): lets Konva draw without a browser, to compare the preview with Rust's output | `src/editor/artwork.test.ts` | n/a |
 | Vite (`vite`, `@vitejs/plugin-react`) + TypeScript (`typescript`) | 8.4.5 / 6.3.1 / 6.0.3 | MIT / MIT / Apache-2.0 | No | Build tooling only (not shipped) | `vite.config.ts`, `tsconfig.json` | n/a |
+| GitHub Actions: `tauri-apps/tauri-action`, `actions/checkout`, `oven-sh/setup-bun`, `dtolnay/rust-toolchain` | v1 / v7 / v2 / stable | MIT | No | Building the releases on GitHub only (not shipped) | `.github/workflows/release.yml` | n/a |
 
 ## Platform frameworks
 

@@ -1,0 +1,66 @@
+name: Release
+
+# Started by hand (Actions > Release > Run workflow). Builds the version in src-tauri/tauri.conf.json and puts the files
+# in a draft release, which is then published by hand. For a new release, raise that version first. To build the same
+# version again from a newer commit, delete its draft release first: a draft keeps the commit it was made from.
+on: workflow_dispatch
+
+concurrency:
+  group: release
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      # Apple silicon is the build that matters: it goes first, and no other one can stop it or be stopped by it.
+      # One at a time, because jobs that finish together could each create a draft release of their own.
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - name: macOS (Apple silicon)
+            os: macos-26
+            target: aarch64-apple-darwin
+          - name: macOS (Intel)
+            os: macos-26
+            target: x86_64-apple-darwin
+          - name: Windows
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+          # The oldest Ubuntu there is, so that the app also starts on older Linux systems.
+          - name: Linux
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
+
+      - run: bun install --frozen-lockfile
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: Meme Cutter v__VERSION__
+          releaseBody: |
+            On a Mac with Apple silicon (M1 or later), download the file ending in `_aarch64.dmg`.
+
+            There is no paid certificate behind these builds, so your system warns you the first time you open the app. The [README](https://github.com/unyin/meme-cutter-for-telegram#install) has the steps for each system.
+          releaseDraft: true
+          args: --target ${{ matrix.target }}

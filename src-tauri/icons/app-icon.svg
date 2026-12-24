@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#46b8f0"/>
+      <stop offset="1" stop-color="#1c86cc"/>
+    </linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="590" y1="590" x2="680" y2="680">
+      <stop offset="0" stop-color="#b9cbd8"/>
+      <stop offset="1" stop-color="#eef4f8"/>
+    </linearGradient>
+  </defs>
+  <!-- Apple's icon grid: an 824 px tile in a 1024 px picture -->
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#sky)"/>
+  <!-- The cutting line -->
+  <rect x="222" y="222" width="580" height="580" rx="128" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="16" stroke-linecap="round" stroke-dasharray="40 34"/>
+  <!-- The sticker, its corner peeling off -->
+  <path d="M370 282H654A88 88 0 0 1 742 370V572L572 742H370A88 88 0 0 1 282 654V370A88 88 0 0 1 370 282Z" fill="#fff"/>
+  <path d="M742 572L572 742V640A68 68 0 0 1 640 572Z" fill="url(#fold)"/>
+  <!-- The face -->
+  <circle cx="430" cy="416" r="36" fill="#0e1621"/>
+  <circle cx="590" cy="416" r="36" fill="#0e1621"/>
+  <path d="M424 512A92 92 0 0 0 596 512" fill="none" stroke="#0e1621" stroke-width="34" stroke-linecap="round"/>
+</svg>
