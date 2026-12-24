@@ -5,7 +5,6 @@ import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { LoaderCircle } from "lucide-react";
 import type { EncodedFile } from "@/bindings/EncodedFile";
 import type { Format } from "@/bindings/Format";
 import type { OpenedImage } from "@/bindings/OpenedImage";
@@ -16,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { overhang } from "./geometry";
 import { canSave, type Card, cardDetail, cleanName, defaultName, FORMATS, kb, overhangWarning, saveFile } from "./save";
+import { Spinner } from "./Spinner";
 import { useEditor } from "./store";
 
 function FormatCard({ format, label, card }: { format: Format; label: string; card: Card }) {
@@ -30,7 +30,7 @@ function FormatCard({ format, label, card }: { format: Format; label: string; ca
       <span className="font-medium">{label}</span>
       {card === undefined ? (
         <span className="flex h-5 items-center" role="status" aria-label="Encoding">
-          <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
+          <Spinner on className="size-4" />
         </span>
       ) : (
         <>

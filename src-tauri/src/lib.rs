@@ -26,7 +26,7 @@ use pipeline::{Pipeline, Source};
 use recipe::{Output, PixelRect, Recipe};
 use save::{EncodedFile, Files, SaveResult, Wanted};
 use settings::Settings;
-use tools::{Helper, Toolbox, Tools, ToolsAnswer};
+use tools::{Helper, ToolAtWork, Toolbox, Tools, ToolsAnswer};
 use worker::Worker;
 
 /// Shown as the file name of a pasted image, and its default save name (spec 4.1).
@@ -91,7 +91,7 @@ async fn open(
         let mut suggestion_for = |output| {
             let with_enhance = |can_enhance| suggestion::suggest(content.width, content.height, output, can_enhance);
             let recipe = with_enhance(toolbox.can_enhance());
-            if !matches!(next.run_tools(&recipe), Ok(ToolsAnswer::EnhanceFailed)) {
+            if !matches!(next.run_tools(&recipe, |_| {}), Ok(ToolsAnswer::EnhanceFailed)) {
                 return recipe;
             }
             enhance_failed = true;
@@ -148,19 +148,21 @@ async fn render(worker: State<'_, Worker>, image_id: u32, recipe: Recipe) -> Res
     Ok(Response::new(bytes))
 }
 
-/// Runs Enhance and Remove background for a Recipe that is about to be committed.
+/// Runs Enhance and Remove background for a Recipe that is about to be committed. `at_work` hears of each tool as it
+/// starts.
 #[tauri::command]
-async fn run_tools(worker: State<'_, Worker>, image_id: u32, recipe: Recipe) -> Result<ToolsAnswer, String> {
-    worker::answer(request_tools(&worker, image_id, recipe)).await
+async fn run_tools(worker: State<'_, Worker>, image_id: u32, recipe: Recipe, at_work: Channel<ToolAtWork>) -> Result<ToolsAnswer, String> {
+    worker::answer(request_tools(&worker, image_id, recipe, at_work)).await
 }
 
 /// A run that reaches the worker after another image has been opened answers `SUPERSEDED` and leaves it alone.
-fn request_tools(worker: &Worker, image_id: u32, recipe: Recipe) -> mpsc::Receiver<Result<ToolsAnswer, String>> {
+fn request_tools(worker: &Worker, image_id: u32, recipe: Recipe, at_work: Channel<ToolAtWork>) -> mpsc::Receiver<Result<ToolsAnswer, String>> {
     worker.request_kept(move |pipeline| {
         if pipeline.image_id() != image_id {
             return Err(worker::SUPERSEDED.into());
         }
-        pipeline.run_tools(&recipe)
+        // A webview that has gone away no longer needs to hear it.
+        pipeline.run_tools(&recipe, |tool| drop(at_work.send(tool)))
     })
 }
 
@@ -286,6 +288,11 @@ mod tests {
     use crate::import::tests::{webp, webp_that_panics};
     use crate::recipe::RemoveBackground;
 
+    /// A channel for runs whose tools nobody watches.
+    fn unheard() -> Channel<ToolAtWork> {
+        Channel::new(|_| Ok(()))
+    }
+
     #[test]
     fn a_decoder_panic_is_an_import_error_and_keeps_the_open_image() {
         let worker = Worker::spawn(Pipeline::default());
@@ -353,7 +360,7 @@ mod tests {
         let old = import(&worker, &toolbox, png(600, 600)).unwrap();
         let mut cut_out = old.suggestions.sticker.clone();
         cut_out.remove_background = Some(RemoveBackground { keep_text: false, edge: 0 });
-        let old_run = request_tools(&worker, old.id, cut_out.clone());
+        let old_run = request_tools(&worker, old.id, cut_out.clone(), unheard());
         has_begun.recv_timeout(Duration::from_secs(10)).unwrap();
 
         let new = std::thread::scope(|scope| {
@@ -369,9 +376,9 @@ mod tests {
         assert!(new.suggestions.sticker.enhance.on && !new.enhance_failed);
         let mut recipe = new.suggestions.sticker.clone();
         recipe.remove_background = cut_out.remove_background;
-        assert_eq!(request_tools(&worker, new.id, recipe).recv().unwrap(), Ok(done(600, 400)));
+        assert_eq!(request_tools(&worker, new.id, recipe, unheard()).recv().unwrap(), Ok(done(600, 400)));
         // A run for the old image that comes late is turned away.
-        assert_eq!(request_tools(&worker, old.id, cut_out).recv().unwrap(), Err(worker::SUPERSEDED.to_string()));
+        assert_eq!(request_tools(&worker, old.id, cut_out, unheard()).recv().unwrap(), Err(worker::SUPERSEDED.to_string()));
     }
 
     #[cfg(unix)]
@@ -392,14 +399,14 @@ mod tests {
         let mut recipe = old.suggestions.sticker.clone();
         recipe.remove_background = Some(RemoveBackground { keep_text: false, edge: 0 });
         let started = std::time::Instant::now();
-        let old_run = request_tools(&worker, old.id, recipe.clone());
+        let old_run = request_tools(&worker, old.id, recipe.clone(), unheard());
         while !begun.exists() {
             std::thread::sleep(Duration::from_millis(5));
         }
         let new = import(&worker, &toolbox, png(520, 520)).unwrap();
         assert!(old_run.recv().unwrap().is_err());
         let done = ToolsAnswer::Done { trim_box: PixelRect { x: 0, y: 0, width: 520, height: 520 }, subject_found: true };
-        assert_eq!(request_tools(&worker, new.id, recipe).recv().unwrap(), Ok(done));
+        assert_eq!(request_tools(&worker, new.id, recipe, unheard()).recv().unwrap(), Ok(done));
         assert!(started.elapsed() < Duration::from_secs(20));
     }
 }

@@ -158,6 +158,16 @@ pub enum ToolsAnswer {
     EnhanceFailed,
 }
 
+/// The tool a run has just started, so the webview can show which one is at work (spec 7). Only a tool that really
+/// runs is told; one whose result is cached is not.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ToolAtWork {
+    Enhance,
+    RemoveBackground,
+}
+
 /// The helper and what it can do on this computer.
 pub struct Toolbox {
     helper: Helper,

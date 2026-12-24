@@ -12,7 +12,8 @@ import { save, zoomActual, zoomStep } from "./commands";
 import { IconButton } from "./IconButton";
 import { ZoomActualIcon } from "./icons";
 import { isMac } from "./scroll";
-import { currentView, noticeLine, useEditor } from "./store";
+import { Spinner } from "./Spinner";
+import { currentView, noticeLine, spinners, useEditor } from "./store";
 import { MAX_ZOOM, MIN_ZOOM } from "./view";
 
 export function Toolbar() {
@@ -77,10 +78,12 @@ export function Toolbar() {
 /** One line, fixed height, always present, blank when idle (spec 5.3). */
 function NoticeStrip() {
   const { text, kind, dismissable, saved } = useEditor(useShallow(noticeLine));
+  const spinning = useEditor((s) => spinners(s).strip);
   const { dismissNotes, setNotice } = useEditor.getState();
   const showSaved = () => invoke("show_saved_file").catch((e) => setNotice({ kind: "error", text: String(e) }));
   return (
     <div className="flex h-8 min-w-0 flex-1 items-center gap-2 text-sm" role="status">
+      <Spinner on={spinning} className="size-4" />
       {text && (
         <span title={text} className={cn("truncate tabular-nums", kind === "error" ? "text-destructive" : "text-muted-foreground")}>{text}</span>
       )}

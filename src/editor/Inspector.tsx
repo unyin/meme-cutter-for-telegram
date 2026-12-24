@@ -8,6 +8,7 @@ import {
 import type { EnhanceFactor } from "@/bindings/EnhanceFactor";
 import type { OpenedImage } from "@/bindings/OpenedImage";
 import type { Recipe } from "@/bindings/Recipe";
+import type { ToolAtWork } from "@/bindings/ToolAtWork";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
@@ -28,7 +29,8 @@ import {
 import { IconButton } from "./IconButton";
 import { FillIcon, FitIcon, SIDE_ICON } from "./icons";
 import { NumberBox } from "./NumberBox";
-import { shownRecipe, useEditor, withoutSubject } from "./store";
+import { Spinner } from "./Spinner";
+import { shownRecipe, spinners, useEditor, withoutSubject } from "./store";
 import { NO_SUBJECT } from "./tools";
 
 type SectionProps = { image: OpenedImage; recipe: Recipe };
@@ -253,7 +255,7 @@ function EnhanceSection({ image, recipe }: SectionProps) {
   return (
     <>
       <div className="flex h-5 items-center gap-2">
-        <SectionTitle>Enhance</SectionTitle>
+        <TitleAtWork tool="enhance">Enhance</TitleAtWork>
         <span
           title={why ?? undefined}
           aria-hidden={why === null}
@@ -396,7 +398,7 @@ function ToolsSection({ image, recipe }: SectionProps) {
   return (
     <>
       <div className="flex justify-between">
-        <SectionTitle>Tools</SectionTitle>
+        <TitleAtWork tool="removeBackground">Tools</TitleAtWork>
         {/* One place for both: a crop box is only up while nothing can be cut out. */}
         <span className="relative text-right text-xs leading-4">
           <span role="status" aria-hidden={!uncut} className={cn("text-amber-400 transition-opacity", !uncut && "opacity-0")}>{NO_SUBJECT}</span>
@@ -449,6 +451,17 @@ function ToolsSection({ image, recipe }: SectionProps) {
 const SectionTitle = ({ children }: { children: ReactNode }) => (
   <h3 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{children}</h3>
 );
+
+/** A tool's section title, with the spinner beside it while that tool is at work (TKT-59). */
+function TitleAtWork({ tool, children }: { tool: ToolAtWork; children: ReactNode }) {
+  const on = useEditor((s) => spinners(s).title === tool);
+  return (
+    <span className="flex items-center gap-1.5">
+      <SectionTitle>{children}</SectionTitle>
+      <Spinner on={on} className="size-3" />
+    </span>
+  );
+}
 
 const SECTIONS: { title: string; Content: (props: SectionProps) => ReactNode; ownTitle?: boolean }[] = [
   { title: "Frame", Content: FrameSection },

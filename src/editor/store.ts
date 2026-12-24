@@ -9,6 +9,7 @@ import type { PixelRect } from "@/bindings/PixelRect";
 import type { Recipe } from "@/bindings/Recipe";
 import type { RemoveBackground } from "@/bindings/RemoveBackground";
 import type { Settings } from "@/bindings/Settings";
+import type { ToolAtWork } from "@/bindings/ToolAtWork";
 import type { Tools } from "@/bindings/Tools";
 import {
   contentRect, cropped, drawnRect, fitted, lockedSide, move, type Side, STICKER_SIDE, timesLarger, toolsKey, untouched, withCanvasSide,
@@ -25,6 +26,9 @@ export type Phase = "suggestion" | "editing";
 
 /** Work still going on, as the notice strip words it. It stands beside the notice and never replaces it (spec 7). */
 export type Progress = { preparing?: string; download?: string };
+
+/** A wait shorter than this shows no spinner (TKT-59, user: small waits don't warrant one). */
+export const SPINNER_AFTER_MS = 1000;
 
 /** Nudges less than this apart are one undo step (spec 8). */
 const NUDGE_PAUSE_MS = 500;
@@ -63,6 +67,10 @@ type EditorState = {
   loading: boolean;
   /** The tool run under way, by number; `null` when none is. */
   run: number | null;
+  /** The tool the run under way is at now; `null` before the first starts, and when no run is under way. */
+  atWork: ToolAtWork | null;
+  /** The load or tool run under way has lasted `SPINNER_AFTER_MS`: long enough for a spinner. */
+  longWait: boolean;
   /** Which Mac tools work here; `null` until the app has asked. */
   tools: Tools | null;
   /** Keep text and Edge as shown: the Recipe's while Remove background is on, else what turning it on will take. */
@@ -156,16 +164,37 @@ type Line = Notice & { dismissable: boolean };
 export const withoutSubject = ({ image, recipe, refused }: Pick<EditorState, "image" | "recipe" | "refused">) =>
   refused || (image !== null && recipe !== null && recipe.removeBackground !== null && image.noSubject.has(toolsKey(image, recipe)));
 
+type LineState = Pick<EditorState, "notice" | "toolNotice" | "progress" | "longWait" | "run" | "phase">;
+
+const BUILDING = "Building Suggestion";
+
+/**
+ * Whether the strip says 'Building Suggestion': a slow tool run while the Suggestion is shown, when the inspector,
+ * and with it the tool titles, is hidden.
+ */
+const building = ({ longWait, run, phase }: Pick<EditorState, "longWait" | "run" | "phase">) => longWait && run !== null && phase === "suggestion";
+
 /** The notice strip's one line (spec 7): the notice, what failed in the last tool run, then the work still going on. */
-export function noticeLine({ notice, toolNotice, progress }: Pick<EditorState, "notice" | "toolNotice" | "progress">): Line {
+export function noticeLine(s: LineState): Line {
+  const { notice, toolNotice, progress } = s;
   const said = [notice, toolNotice].filter((n) => n !== null);
   return {
-    text: [...said.map((n) => n.text), progress.preparing, progress.download].filter(Boolean).join(" · "),
+    text: [...said.map((n) => n.text), building(s) ? BUILDING : undefined, progress.preparing, progress.download].filter(Boolean).join(" · "),
     kind: said.some((n) => n.kind === "error") ? "error" : "note",
     dismissable: notice?.kind === "note",
     saved: notice?.saved,
   };
 }
+
+/**
+ * Where a spinner turns (TKT-59), once a wait has lasted `SPINNER_AFTER_MS`: in the notice strip beside any text
+ * there, and always beside the model download; beside the title of the tool at work; over the Canvas for a load.
+ */
+export const spinners = (s: LineState & Pick<EditorState, "loading" | "atWork">) => ({
+  strip: (s.longWait && noticeLine(s).text !== "") || s.progress.download !== undefined,
+  title: s.longWait ? s.atWork : null,
+  canvas: s.longWait && s.loading,
+});
 
 /** By value. Every change spreads the old Recipe, so the key order, and with it the JSON, stays the same. */
 const same = (a: Recipe | null, b: Recipe | null) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -249,14 +278,19 @@ export const useEditor = create<EditorState>()(
         if (image.cuts.has(key) || (!next.removeBackground && timesLarger(image, next) === 1)) return land(image, before, next, phase, after, failure);
         endNudges();
         const run = ++runs;
-        set({ run, ...NO_OUTCOME });
+        set({ run, atWork: null, ...NO_OUTCOME });
         /** False once the run is abandoned, or has been followed by another: it must leave no trace then. */
         const current = () => get().run === run;
         const withoutEnhance = () => {
           const made = make();
           return fitted(image, { ...made, enhance: { ...made.enhance, on: false } });
         };
-        return runTools(image.id, next, (preparing) => current() && setProgress({ preparing }))
+        return runTools(
+          image.id,
+          next,
+          (preparing) => current() && setProgress({ preparing }),
+          (atWork) => current() && set({ atWork }),
+        )
           .then(
             (answer) => {
               if (!current()) return;
@@ -276,7 +310,7 @@ export const useEditor = create<EditorState>()(
             },
           )
           .finally(() => {
-            if (current()) set({ run: null, draft: null });
+            if (current()) set({ run: null, atWork: null, draft: null });
           });
       };
 
@@ -304,6 +338,8 @@ export const useEditor = create<EditorState>()(
         progress: {},
         loading: false,
         run: null,
+        atWork: null,
+        longWait: false,
         view: null,
         viewport: { width: 0, height: 0 },
         // The same as `Settings::default()` in src-tauri/src/settings.rs, until the saved ones arrive.
@@ -392,6 +428,7 @@ export const useEditor = create<EditorState>()(
         abandonRun: () =>
           set((s) => ({
             run: null,
+            atWork: null,
             progress: { ...s.progress, preparing: undefined },
             // The controls move before their run is done.
             cutOut: s.recipe?.removeBackground ?? s.cutOut,
@@ -429,6 +466,18 @@ export const useEditor = create<EditorState>()(
     },
   ),
 );
+
+// `longWait` goes on once the app has been busy for `SPINNER_AFTER_MS`, and off when it is no longer busy. A run that
+// follows another at once (an Enhance that failed, tried again without it) is one wait: `run` is never `null` in
+// between. A load after a discarded run starts a wait of its own.
+let longWaitTimer: ReturnType<typeof setTimeout> | undefined;
+useEditor.subscribe((s, before) => {
+  const busy = isBusy(s);
+  if (busy === isBusy(before)) return;
+  clearTimeout(longWaitTimer);
+  if (busy) longWaitTimer = setTimeout(() => useEditor.setState({ longWait: true }), SPINNER_AFTER_MS);
+  else useEditor.setState({ longWait: false });
+});
 
 // Development only: swapping this module in place would leave the drop and paste listeners on the old
 // store, so images would open into a copy nobody sees. Reload the page instead.

@@ -236,7 +236,7 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 
 ## 7. Notices (in the notice strip, but for the amber texts and the tooltip)
 
-Several at once share the line, joined with ' · ', in this order: the notice, what failed in the last tool run, work still going on (preparing text recognition, the model download). The line is red when any part is an error. × takes the notes away. What failed goes with the next change, Undo, Redo, tool run or image. 'No subject found' stands in the Tools section instead, where the user is looking: an uncut image looks as if the tool were off. It shows exactly while Remove background is on over an uncut image and no crop box is open; after a refused turn-on it goes as a failure does. [TKT-41, user]
+Several at once share the line, joined with ' · ', in this order: the notice, what failed in the last tool run, work still going on ('Building Suggestion', preparing text recognition, the model download). The line is red when any part is an error. × takes the notes away. What failed goes with the next change, Undo, Redo, tool run or image. 'No subject found' stands in the Tools section instead, where the user is looking: an uncut image looks as if the tool were off. It shows exactly while Remove background is on over an uncut image and no crop box is open; after a refused turn-on it goes as a failure does. [TKT-41, user]
 
 | Text | Kind | Source |
 |---|---|---|
@@ -252,12 +252,23 @@ Several at once share the line, joined with ' · ', in this order: the notice, w
 | 'No subject found' | amber text beside the Tools section's title [TKT-41, user] | Remove background: while it is on over an image without a subject, and when turning it on is refused |
 | 'Remove background failed' | error | Remove background, after a second try: macOS's text recognition can fail for a moment [TKT-41] |
 | 'Preparing text recognition (first time only)' | note | first Remove background |
+| 'Building Suggestion' [TKT-59, user] | note | a tool run that has lasted 1 s while the Suggestion is shown (inspector hidden), e.g. Sticker / Pack Icon or a rotation while the Suggestion is shown, with Enhance on |
 | 'Saved <name>.webp (N KB)', with a link 'Show in Finder' ('Show in folder' on other systems) that shows the file selected [TKT-41, user] | note | Save |
 | 'The saved file is no longer there' | error | that link, when the file was moved or deleted |
 | 'Enhance failed' | error | Enhance, also when it fails for an import's Suggestion |
 | 'Already large enough' | amber text beside the Enhance switch [TKT-41, user] | Enhance section |
 | '8× needs an image 256 px or smaller' | tooltip | Enhance section |
 | model download progress / failure | note / error | first Enhance |
+
+### 7.1 Spinners [TKT-59, user]
+
+An image load or a tool run makes the UI inert. Once one has lasted **1 s**, a spinner shows; shorter waits show none ('small waits don't warrant a spinner'). There is no progress bar: macOS reports no progress while it prepares text recognition, so a bar would be a timed guess. One spinner look, the Save dialog's (Lucide LoaderCircle, grey), in up to three places at once, each by its context:
+
+- **Notice strip**, before its text, while there is any text there. The model download always has it, beside its own 'Downloading the Enhance model: N%'. Its place is kept when it is hidden, so the text never moves.
+- **Beside the Enhance or Tools title**, for the tool at work right now: Rust tells the webview as each tool starts (`ToolAtWork` over a channel of `run_tools`), so in a run with both it moves from Enhance to Tools. A tool whose result is cached is not at work.
+- **Over the Canvas**, centred left of the inspector on a dark disc (the inspector's colour, 85%), only while an image loads. With no image open yet, the 'Drop a meme here' prompt and its Open… button fade out meanwhile, and come back if the load fails.
+
+A run that follows another at once (Enhance failed, run again without it) is one wait. A run that has not yet started a tool (it waits behind a render on the worker) has no tool to point at, so with an empty strip it shows no spinner; that wait is short, and the strip's spinner stands only beside text (user). The spinners fade with the shared 150 ms transition.
 
 ## 8. Undo and redo [TKT-10, TKT-11]
 

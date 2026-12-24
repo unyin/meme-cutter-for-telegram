@@ -12,7 +12,7 @@ use imageproc::{filter::gaussian_blur_f32, morphology::{grayscale_erode, Mask}};
 
 use crate::enhance;
 use crate::recipe::{CanvasSize, Orientation, PixelRect, Placement, Recipe};
-use crate::tools::{Toolbox, ToolsAnswer, ENHANCE_FAILED};
+use crate::tools::{ToolAtWork, Toolbox, ToolsAnswer, ENHANCE_FAILED};
 
 /// Straight (not premultiplied) RGBA8 in sRGB. Cheap to clone: the pixels are shared.
 #[derive(Clone, Debug, PartialEq)]
@@ -167,13 +167,13 @@ impl Pipeline {
 
     /// The content at its drawn size, ready to place on the Canvas.
     pub fn render(&mut self, recipe: &Recipe) -> Result<Image, String> {
-        self.run_to(Stage::Resize, recipe).map(|done| done.image)
+        self.run_to(Stage::Resize, recipe, &mut |_| {}).map(|done| done.image)
     }
 
     /// Runs the tools. The webview asks for this before it accepts a change, so that it hears of a failure first and
-    /// its geometry knows the content's size.
-    pub fn run_tools(&mut self, recipe: &Recipe) -> Result<ToolsAnswer, String> {
-        match self.run_to(LAST_TOOL, recipe) {
+    /// its geometry knows the content's size. `at_work` hears of each tool as it starts.
+    pub fn run_tools(&mut self, recipe: &Recipe, mut at_work: impl FnMut(ToolAtWork)) -> Result<ToolsAnswer, String> {
+        match self.run_to(LAST_TOOL, recipe, &mut at_work) {
             // Without a subject the Trim after the tools doesn't run, so all of the image is kept.
             Ok(Staged { image, uncut, .. }) => Ok(ToolsAnswer::Done { trim_box: if uncut { whole(&image) } else { trim_box(&image) }, subject_found: !uncut }),
             Err(e) if e == ENHANCE_FAILED => Ok(ToolsAnswer::EnhanceFailed),
@@ -182,7 +182,7 @@ impl Pipeline {
     }
 
     /// The result of stage `last`. Later stages stay cached when nothing before them changed.
-    fn run_to(&mut self, last: Stage, recipe: &Recipe) -> Result<Staged, String> {
+    fn run_to(&mut self, last: Stage, recipe: &Recipe, at_work: &mut dyn FnMut(ToolAtWork)) -> Result<Staged, String> {
         let source = self.source.as_ref().ok_or("No image is open")?;
         self.last_ran.clear();
         let mut current: Option<Staged> = None;
@@ -193,7 +193,7 @@ impl Pipeline {
                 Some(done) => done,
                 None => {
                     self.cache.truncate(i);
-                    let out = run(k, source, self.tools.as_deref(), current.as_ref())?;
+                    let out = run(k, source, self.tools.as_deref(), current.as_ref(), at_work)?;
                     self.last_ran.push(stage);
                     self.cache.push((k, out.clone()));
                     out
@@ -208,7 +208,14 @@ impl Pipeline {
     }
 }
 
-fn run(key: Key, source: &Source, tools: Option<&Toolbox>, input: Option<&Staged>) -> Result<Staged, String> {
+/// One stage's work. `at_work` hears of a tool only here, right where the helper is asked to run it.
+fn run(
+    key: Key,
+    source: &Source,
+    tools: Option<&Toolbox>,
+    input: Option<&Staged>,
+    at_work: &mut dyn FnMut(ToolAtWork),
+) -> Result<Staged, String> {
     let (uncut, corner) = input.map_or((false, (0, 0)), |done| (done.uncut, done.corner));
     let input = || input.expect("only the Frame stage has no input").image.clone();
     let tools = || tools.ok_or("The tools aren't available");
@@ -217,9 +224,13 @@ fn run(key: Key, source: &Source, tools: Option<&Toolbox>, input: Option<&Staged
         Key::Orientation(orientation) => orient(&input(), orientation),
         Key::Crop(rect) => cut(&input(), rect)?,
         Key::Enhance(1) | Key::RemoveBackground(None) | Key::Edge(0) | Key::Trim(None) => input(),
-        Key::Enhance(factor) => tools()?.enhance(&input(), factor)?,
+        Key::Enhance(factor) => {
+            at_work(ToolAtWork::Enhance);
+            tools()?.enhance(&input(), factor)?
+        }
         Key::RemoveBackground(Some(keep_text)) => {
             let image = input();
+            at_work(ToolAtWork::RemoveBackground);
             let cut_out = tools()?.remove_background(&image, keep_text)?;
             return Ok(Staged { uncut: cut_out.is_none(), image: cut_out.unwrap_or(image), corner: (0, 0) });
         }
@@ -437,7 +448,7 @@ mod tests {
         let mut r = Recipe::untouched();
         r.enhance.on = true;
         // 600 px without Trim: large enough already.
-        assert_eq!(p.run_tools(&r).unwrap(), kept(100, 50, 300, 150));
+        assert_eq!(p.run_tools(&r, |_| {}).unwrap(), kept(100, 50, 300, 150));
         assert!(asked.lock().unwrap().is_empty());
         r.trim = true;
         let out = p.render(&r).unwrap();
@@ -450,18 +461,43 @@ mod tests {
     }
 
     #[test]
+    fn a_run_tells_each_tool_as_it_starts_and_only_the_ones_that_really_run() {
+        let img = drawn(100, 100, [0, 0, 99, 255], |x, y| (20..60).contains(&x) && (30..90).contains(&y));
+        let (mut p, _) = pipeline_with_tools(img);
+        let mut r = Recipe::untouched();
+        r.enhance.on = true;
+        r.remove_background = Some(RemoveBackground { keep_text: true, edge: 0 });
+        let told = |p: &mut Pipeline, r: &Recipe| {
+            let mut told = Vec::new();
+            p.run_tools(r, |tool| told.push(tool)).unwrap();
+            told
+        };
+        assert_eq!(told(&mut p, &r), [ToolAtWork::Enhance, ToolAtWork::RemoveBackground]);
+        // Cached: nothing runs, so nothing is told.
+        assert!(told(&mut p, &r).is_empty());
+        // Edge is not a tool of the helper's.
+        r.remove_background = Some(RemoveBackground { keep_text: true, edge: 2 });
+        assert!(told(&mut p, &r).is_empty());
+        r.remove_background = Some(RemoveBackground { keep_text: false, edge: 2 });
+        assert_eq!(told(&mut p, &r), [ToolAtWork::RemoveBackground]);
+        // Turning Enhance off runs Remove background again, but no Enhance.
+        r.enhance.on = false;
+        assert_eq!(told(&mut p, &r), [ToolAtWork::RemoveBackground]);
+    }
+
+    #[test]
     fn trim_runs_again_after_remove_background_and_edge_never_asks_the_helper() {
         let img = drawn(100, 100, [0, 0, 99, 255], |x, y| (20..60).contains(&x) && (30..90).contains(&y));
         let (mut p, asked) = pipeline_with_tools(img);
         let mut r = Recipe::untouched();
         r.trim = true;
         r.remove_background = Some(RemoveBackground { keep_text: true, edge: 0 });
-        assert_eq!(p.run_tools(&r).unwrap(), kept(20, 30, 40, 60));
+        assert_eq!(p.run_tools(&r, |_| {}).unwrap(), kept(20, 30, 40, 60));
         // The render goes on from there.
         assert_eq!(p.render(&r).unwrap().width, 40);
         assert_eq!(p.last_ran(), &[Stage::Trim, Stage::Resize]);
         r.remove_background = Some(RemoveBackground { keep_text: true, edge: 3 });
-        p.run_tools(&r).unwrap();
+        p.run_tools(&r, |_| {}).unwrap();
         assert_eq!(p.last_ran(), &[Stage::Edge]);
         assert_eq!(asked.lock().unwrap().len(), 1);
         // A Crop overrides Trim: what is cut out leaves empty space.
@@ -481,13 +517,13 @@ mod tests {
         assert_eq!(before.width, 40);
         r.remove_background = Some(RemoveBackground { keep_text: false, edge: 3 });
         let all_of_it = ToolsAnswer::Done { trim_box: PixelRect { x: 0, y: 0, width: 40, height: 40 }, subject_found: false };
-        assert_eq!(p.run_tools(&r).unwrap(), all_of_it);
-        assert_eq!(p.run_tools(&r).unwrap(), all_of_it);
+        assert_eq!(p.run_tools(&r, |_| {}).unwrap(), all_of_it);
+        assert_eq!(p.run_tools(&r, |_| {}).unwrap(), all_of_it);
         assert!(p.last_ran().is_empty());
         assert_eq!(p.render(&r).unwrap(), before);
         // Still the same after a stage behind Remove background ran again.
         r.remove_background = Some(RemoveBackground { keep_text: false, edge: 1 });
-        assert_eq!(p.run_tools(&r).unwrap(), all_of_it);
+        assert_eq!(p.run_tools(&r, |_| {}).unwrap(), all_of_it);
         assert_eq!(asked.lock().unwrap().len(), 1);
     }
 
@@ -498,12 +534,12 @@ mod tests {
         let before = p.render(&Recipe::untouched()).unwrap();
         let mut r = Recipe::untouched();
         r.enhance.on = true;
-        assert_eq!(p.run_tools(&r).unwrap(), ToolsAnswer::EnhanceFailed);
+        assert_eq!(p.run_tools(&r, |_| {}).unwrap(), ToolsAnswer::EnhanceFailed);
         assert_eq!(p.render(&r).unwrap_err(), ENHANCE_FAILED);
         assert_eq!(p.render(&Recipe::untouched()).unwrap(), before);
         // Any other failure stays an error.
         r.frame = 5;
-        assert!(p.run_tools(&r).is_err());
+        assert!(p.run_tools(&r, |_| {}).is_err());
     }
 
     #[test]

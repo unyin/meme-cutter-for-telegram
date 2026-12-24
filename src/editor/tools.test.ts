@@ -3,10 +3,13 @@ import { beforeEach, expect, mock, spyOn, test } from "bun:test";
 import type { OpenedImage } from "@/bindings/OpenedImage";
 import type { PixelRect } from "@/bindings/PixelRect";
 import type { Recipe } from "@/bindings/Recipe";
+import type { ToolAtWork } from "@/bindings/ToolAtWork";
 import type { ToolsAnswer } from "@/bindings/ToolsAnswer";
 import { recipe } from "./recipe.fixture";
 
 let runs: Recipe[] = [];
+/** The channel the last run tells its tools through. */
+let atWork: { onmessage: (tool: ToolAtWork) => void };
 let answer: (r: Recipe) => ToolsAnswer | Promise<ToolsAnswer> = () => found;
 /** The model download ends when this does. */
 let download = Promise.resolve();
@@ -18,19 +21,20 @@ const noSubject = done({ x: 0, y: 0, width: 300, height: 300 }, false);
 
 mock.module("@tauri-apps/api/core", () => ({
   Channel: class {},
-  invoke: async (command: string, args: { recipe: Recipe; progress: { onmessage: (share: number) => void } }) => {
+  invoke: async (command: string, args: { recipe: Recipe; progress: { onmessage: (share: number) => void }; atWork: typeof atWork }) => {
     if (command === "tools") return { removeBackground: null, enhance: null, needsDownload: false };
     if (command === "download_enhance_model") {
       args.progress.onmessage(0.42);
       return download;
     }
     runs.push(args.recipe);
+    atWork = args.atWork;
     return answer(args.recipe);
   },
 }));
 
 const { downloadModel } = await import("./availability");
-const { noticeLine, useEditor, withoutSubject } = await import("./store");
+const { noticeLine, SPINNER_AFTER_MS, spinners, useEditor, withoutSubject } = await import("./store");
 const { contentRect, withFrame, withRemoveBackground } = await import("./geometry");
 
 const sticker: Recipe = { ...recipe, trim: true };
@@ -397,4 +401,98 @@ test("Edge shows at once, is remembered while Remove background is off, and star
   expect(now().recipe!.removeBackground!.edge).toBe(2);
   now().openImage(now().image!);
   expect(now().cutOut).toEqual({ keepText: true, edge: 0 });
+});
+
+/** Starts `act` and gives what its wait of `SPINNER_AFTER_MS` does when it is over. */
+function withSpinnerWait<T>(act: () => T): [T, () => void] {
+  const timer = spyOn(globalThis, "setTimeout");
+  const result = act();
+  const call = timer.mock.calls.find(([, wait]) => wait === SPINNER_AFTER_MS);
+  timer.mockRestore();
+  if (!call) throw new Error("no spinner wait was started");
+  return [result, call[0] as () => void];
+}
+
+const spinning = () => spinners(now());
+const NO_SPINNER = { strip: false, title: null, canvas: false };
+
+test("a tool run shows no spinner for its first second, then one beside the tool at work, and none once it ends", async () => {
+  now().adjust();
+  const end = slow();
+  const [running, longer] = withSpinnerWait(() => now().commit((r) => cutOut(true)(enhance(r))));
+  atWork.onmessage("enhance");
+  expect(spinning()).toEqual(NO_SPINNER);
+  longer();
+  expect(spinning()).toEqual({ ...NO_SPINNER, title: "enhance" });
+  atWork.onmessage("removeBackground");
+  expect(spinning()).toEqual({ ...NO_SPINNER, title: "removeBackground" });
+  // The inspector is open, so the strip says nothing, and has no spinner without words to stand by.
+  expect(line().text).toBe("");
+  end();
+  await running;
+  expect([now().longWait, now().atWork, spinning()]).toEqual([false, null, NO_SPINNER]);
+});
+
+test("the strip's spinner stands beside any text there during a wait", async () => {
+  now().adjust();
+  const end = slow();
+  const [running, longer] = withSpinnerWait(() => now().commit(cutOut(true)));
+  longer();
+  expect(spinning().strip).toBe(false);
+  now().setNotice({ kind: "note", text: "Opened 1 of 2" });
+  expect(spinning().strip).toBe(true);
+  end();
+  await running;
+  expect(spinning().strip).toBe(false);
+});
+
+test("a slow run while the Suggestion shows says 'Building Suggestion', with the spinner beside it", async () => {
+  expect(now().phase).toBe("suggestion");
+  const end = slow();
+  // The change is made in the inspector's absence: the phase stays until the run is done.
+  const [running, longer] = withSpinnerWait(() => now().commit(cutOut(true)));
+  expect(line().text).toBe("");
+  longer();
+  expect([now().phase, line().text, spinning()]).toEqual(["suggestion", "Building Suggestion", { ...NO_SPINNER, strip: true }]);
+  end();
+  await running;
+  expect([now().phase, line().text, spinning()]).toEqual(["editing", "", NO_SPINNER]);
+});
+
+test("the model download always has the strip's spinner", async () => {
+  let end!: () => void;
+  download = new Promise<void>((resolve) => (end = resolve));
+  const downloading = downloadModel();
+  expect([now().longWait, spinning()]).toEqual([false, { ...NO_SPINNER, strip: true }]);
+  end();
+  await downloading;
+  expect(spinning().strip).toBe(false);
+});
+
+test("an image load has the spinner over the Canvas after a second, and only a load has it", () => {
+  const [, longer] = withSpinnerWait(() => now().setLoading(true));
+  expect(spinning().canvas).toBe(false);
+  longer();
+  expect(spinning()).toEqual({ ...NO_SPINNER, canvas: true });
+  now().setLoading(false);
+  expect([now().longWait, spinning()]).toEqual([false, NO_SPINNER]);
+});
+
+test("an Enhance that fails and is run again without it is one wait: the spinner stays", async () => {
+  now().adjust();
+  await now().commit((r) => cutOut(true)(enhance(r)));
+  let fail!: () => void;
+  const end = slow();
+  const again = answer;
+  answer = () => new Promise<ToolsAnswer>((resolve) => (fail = () => resolve(enhanceFails()))).finally(() => (answer = again));
+  const [running, longer] = withSpinnerWait(() => now().commit(crop));
+  longer();
+  const first = now().run;
+  fail();
+  await new Promise((r) => setTimeout(r));
+  // Remove background runs again for the Recipe without Enhance.
+  expect([now().run !== first, now().run !== null, now().longWait]).toEqual([true, true, true]);
+  end();
+  await running;
+  expect([now().longWait, now().recipe!.enhance.on]).toEqual([false, false]);
 });

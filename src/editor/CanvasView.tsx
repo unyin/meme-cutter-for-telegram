@@ -1,13 +1,14 @@
 // The Canvas area (spec 5.2, 13.3). Konva only places Rust's bitmap: whole-pixel positions, smoothing
 // off, so at 100% view zoom the preview is the export. The Stage always spans the whole middle and the
 // Canvas is centred in the part left of the inspector, so opening or closing the inspector moves nothing.
-import { type PointerEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Konva from "konva";
 import { Layer, Line, Stage } from "react-konva";
 import type { OpenedImage } from "@/bindings/OpenedImage";
 import type { PixelRect } from "@/bindings/PixelRect";
 import type { Recipe } from "@/bindings/Recipe";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Artwork } from "./Artwork";
 import { CropTool } from "./CropTool";
 import { Draggable, type Drag } from "./Draggable";
@@ -16,7 +17,8 @@ import { openWithDialog } from "./import";
 import { pixelKey, renderRecipe, renderTarget, shapeKey } from "./pixels";
 import { useScroll } from "./scroll";
 import { NO_GUIDES, snapContent, snapEdge } from "./snap";
-import { cropOnScreen, shownRecipe, useEditor } from "./store";
+import { Spinner } from "./Spinner";
+import { cropOnScreen, shownRecipe, spinners, useEditor } from "./store";
 import { canvasOrigin, type Drawn, fitView, keepContentStill, pan, type View } from "./view";
 
 export const INSPECTOR_WIDTH = 320;
@@ -145,6 +147,15 @@ const areaPointer = {
   },
 };
 
+/** Over the middle of the Canvas, which is centred left of the inspector whether that shows or not. */
+function Middle({ className, children }: { className: string; children: ReactNode }) {
+  return (
+    <div style={{ right: INSPECTOR_WIDTH }} className={cn("absolute inset-y-0 left-0 flex items-center justify-center", className)}>
+      {children}
+    </div>
+  );
+}
+
 export function CanvasView() {
   const area = useRef<HTMLDivElement>(null);
   const { width, height } = useAreaSize(area);
@@ -152,6 +163,8 @@ export function CanvasView() {
   const image = useEditor((s) => s.image);
   const wanted = useEditor(shownRecipe);
   const committed = useEditor((s) => s.recipe);
+  // The prompt makes way for the load spinner, which stands where it does (TKT-59).
+  const loadSpinner = useEditor((s) => spinners(s).canvas);
   const cropBox = useEditor((s) => s.cropBox);
   const appliedBox = useEditor((s) => s.appliedBox);
   const savedView = useEditor((s) => s.view);
@@ -262,11 +275,17 @@ export function CanvasView() {
         </>
       )}
       {!committed && (
-        <div style={{ right: INSPECTOR_WIDTH }} className="absolute inset-y-0 left-0 flex flex-col items-center justify-center gap-4 text-sm text-muted-foreground">
+        <Middle className={cn("flex-col gap-4 text-sm text-muted-foreground transition-[opacity,visibility]", loadSpinner && "invisible opacity-0")}>
           <p>Drop a meme here, or paste one</p>
           <Button variant="outline" onClick={openWithDialog}>Open…</Button>
-        </div>
+        </Middle>
       )}
+      {/* Last, to lie over the Stage and the prompt; on a disc so that it shows on any picture. */}
+      <Middle className="pointer-events-none">
+        <div className={cn("rounded-full bg-card/85 p-3 shadow-lg transition-[opacity,visibility]", !loadSpinner && "invisible opacity-0")}>
+          <Spinner on className="size-8" />
+        </div>
+      </Middle>
     </div>
   );
 }
