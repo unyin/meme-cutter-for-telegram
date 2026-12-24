@@ -13,7 +13,8 @@ After that, from the user's own use: Remove background finds small subjects by a
 ## Start the next session here
 
 1. Run the `session-start` skill: it handles the board, checks these notes against git and Trekker, and briefs the user on the next ticket.
-2. All seven milestones are completed, and so is TKT-59 (spinners, 80b7f32, pushed). Nothing is in progress. Open: TKT-52 and TKT-53 (mouse checks), which wait for the user's mouse (week of 2026-12-28). The draft release v0.1.0 does not have TKT-59 yet; rebuilding it (delete the draft, run the workflow) needs the user's yes. Start nothing without the user's yes.
+2. All seven milestones are completed, and so is TKT-59 (spinners, 80b7f32, pushed). Nothing is in progress. Open: TKT-52 and TKT-53 (mouse checks), which wait for the user's mouse (week of 2026-12-28). Start nothing without the user's yes.
+3. **Check the release rebuild first.** On the user's request (2026-12-24, 18:18 UTC) the old draft v0.1.0 was deleted and the Release workflow started at `6cdd057`, which has the spinner: run 51642334555 (https://github.com/unyin/meme-cutter-for-telegram/actions/runs/51642334555). Check it with `gh run view 51642334555 --json conclusion,jobs` and `gh release view v0.1.0 --json assets,targetCommitish`. When it has succeeded, give the user the hand test of the Apple silicon `.dmg`: Open Anyway, icon in the Dock, About box, Remove background and Enhance (a spinner beside the title if a run lasts over 1 s), save. If a job failed, show the user the failing step's log (`gh run view 51642334555 --log-failed`) before changing anything.
 
 ## Release (TKT-47), as it stands
 
