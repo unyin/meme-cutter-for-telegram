@@ -1,6 +1,6 @@
 # Meme Cutter for Telegram
 
-<img src="src-tauri/icons/128x128@2x.png" width="128" alt="Meme Cutter icon: a smiling sticker with a peeling corner">
+<img src="src-tauri/icons/128x128@2x.png" width="128" alt="Meme Cutter icon: a white sticker being cut from paper with a craft knife">
 
 A desktop app that turns a meme into a Telegram sticker or pack icon. Drop an image in, take the suggested result or adjust it, and save a file that Telegram's [@stickers](https://t.me/stickers) bot accepts.
 
@@ -14,14 +14,14 @@ Everything happens on your computer: no account and no tracking. The app goes on
 
 ## Install
 
-Download the file for your system from the [Releases page](https://github.com/unyin/meme-cutter-for-telegram/releases).
+Download the file for your system (version 0.1.0). Every version is on the [Releases page](https://github.com/unyin/meme-cutter-for-telegram/releases).
 
-| System | File ending in |
+| System | Download |
 |---|---|
-| Mac with Apple silicon (M1 or later) | `_aarch64.dmg` |
-| Mac with Intel | `_x64.dmg` |
-| Windows | `_x64-setup.exe` (or `.msi`) |
-| Linux | `.AppImage`, `.deb` or `.rpm` |
+| Mac with Apple silicon (M1 or later) | [Meme.Cutter_0.1.0_aarch64.dmg](https://github.com/unyin/meme-cutter-for-telegram/releases/download/v0.1.0/Meme.Cutter_0.1.0_aarch64.dmg) |
+| Mac with Intel | [Meme.Cutter_0.1.0_x64.dmg](https://github.com/unyin/meme-cutter-for-telegram/releases/download/v0.1.0/Meme.Cutter_0.1.0_x64.dmg) |
+| Windows | [Meme.Cutter_0.1.0_x64-setup.exe](https://github.com/unyin/meme-cutter-for-telegram/releases/download/v0.1.0/Meme.Cutter_0.1.0_x64-setup.exe) (or [.msi](https://github.com/unyin/meme-cutter-for-telegram/releases/download/v0.1.0/Meme.Cutter_0.1.0_x64_en-US.msi)) |
+| Linux | [.AppImage](https://github.com/unyin/meme-cutter-for-telegram/releases/download/v0.1.0/Meme.Cutter_0.1.0_amd64.AppImage), [.deb](https://github.com/unyin/meme-cutter-for-telegram/releases/download/v0.1.0/Meme.Cutter_0.1.0_amd64.deb) or [.rpm](https://github.com/unyin/meme-cutter-for-telegram/releases/download/v0.1.0/Meme.Cutter-0.1.0-1.x86_64.rpm) |
 
 The app is developed and tested on a Mac with Apple silicon. The other builds are made automatically and are untested.
 
@@ -78,7 +78,7 @@ bun run test       # all tests
 bun tauri build    # make the installers, in src-tauri/target/release/bundle
 ```
 
-For a release, raise `version` in `src-tauri/tauri.conf.json`, then run the **Release** workflow under **Actions** on GitHub. It puts the builds in a draft release to publish by hand. To build the same version again, delete its draft first.
+For a release, raise `version` in `src-tauri/tauri.conf.json`, then run the **Release** workflow under **Actions** on GitHub. It puts the builds in a draft release to publish by hand. To build the same version again, delete its draft first. Once it is published, change the version in the download links under **Install**.
 
 The Mac tools live in a small separate program. [`src-tauri/helper/CONTRACT.md`](src-tauri/helper/CONTRACT.md) describes it for anyone who wants to add them on another system.
 
