@@ -13,7 +13,7 @@ After that, from the user's own use: Remove background finds small subjects by a
 ## Start the next session here
 
 1. Run the `session-start` skill: it handles the board, checks these notes against git and Trekker, and briefs the user on the next ticket.
-2. Nothing is open: all milestones, TKT-53 and TKT-59 are completed, TKT-52 was merged into TKT-53 (wont_fix), MAP-2 is completed and v0.1.0 is published. Next work comes from the user, for instance from the spec's V2 Parking Lot (section 19); the newest entry there is drag and transform cancel (Escape / right button), parked in TKT-53. Start nothing without the user's yes.
+2. Nothing is open: all milestones, TKT-53 and TKT-59 are completed, TKT-52 was merged into TKT-53 (wont_fix), MAP-2 is completed and v0.1.0 is published. Next work comes from the user, for instance from the spec's V2 Parking Lot (section 19); the newest entry there is drag and transform cancel (Escape / right button), parked in TKT-53. Since v0.1.0 only `release.yml` and `README.md` changed outside the notes, so no new release is due. The user asked whether the local prototype branch is still needed (answer: nothing uses it; keeping it recommended) and made no decision: don't delete it unasked. Start nothing without the user's yes.
 3. iCloud: on 2026-12-30 an iCloud Drive sync of `~/Documents` touched the metadata of hundreds of repo files and made `bun tauri dev` rebuild over and over; the user fixed it on their side. If dev keeps restarting with no file edits, check `fileproviderd`/`bird` CPU and `find . -cmin -15` first; the installed app in `/Applications` is a fallback for hand tests.
 
 ## Release (TKT-47), as it stands
