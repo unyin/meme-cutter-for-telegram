@@ -8,7 +8,7 @@ Research for TKT-66 (epic MAP-3), for the V2 subject picker (TKT-67). Researched
 - The transcript of WWDC23 session 10176, "Lift subjects from images in your app" (Apple).
 - The repo: `src-tauri/helper/macos/sticker-helper.swift`, `src-tauri/helper/CONTRACT.md`, and spec sections 6.7, 13.2 and 14.
 
-Facts settled by running code on this Mac are marked **[probe]**. That means macOS 27.3, Apple silicon, Swift 6.4 from the Command Line Tools. The probe files are throwaway and live outside the repo, in `/private/tmp/claude-501/s/202823141610/scratchpad/tkt66/`:
+Facts settled by running code on this Mac are marked **[probe]**. That means macOS 27.3, Apple silicon, Swift 6.4 from the Command Line Tools. The probe files are throwaway and are kept in `research/tkt-66-probe/` (Swift sources only; build with `swiftc`):
 - `probe.swift` reads the instance data and checks stability.
 - `compose.swift` builds pictures with several subjects from cut-outs of the test memes.
 - `iter.swift` checks the macOS 27 tap-to-segment request.

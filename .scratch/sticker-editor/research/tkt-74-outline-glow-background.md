@@ -44,7 +44,7 @@ Sources: crates.io API `https://crates.io/api/v1/crates/<name>` (versions, dates
 
 ### Measured speed
 
-Bench crate at `/private/tmp/claude-501/s/202823141610/scratchpad/glowbench` (throwaway): release build on an Apple M6 (arm64, 12 threads), average of 5 runs. The test shape is a 5-lobed anti-aliased blob with a hole. Widths and σ grow with the image (×1 at 512, ×2 at 1024, ×4 at 2048).
+Bench crate (throwaway, deleted after the session): release build on an Apple M6 (arm64, 12 threads), average of 5 runs. The test shape is a 5-lobed anti-aliased blob with a hole. Widths and σ grow with the image (×1 at 512, ×2 at 1024, ×4 at 2048).
 
 | Operation | 512² | 1024² | 2048² |
 |---|---|---|---|

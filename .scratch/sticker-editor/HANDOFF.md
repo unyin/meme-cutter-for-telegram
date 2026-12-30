@@ -1,6 +1,8 @@
 # Handoff: Meme Cutter build
 
-Last session: 2026-12-30: the real-mouse hand test (TKT-53, with TKT-52's Logitech MX check merged in) passed, so every ticket on the board is closed and the build epic MAP-2 is completed. Session before: 2026-12-28. **v0.1.0 is published** (https://github.com/unyin/meme-cutter-for-telegram/releases/tag/v0.1.0, tag `v0.1.0` at `6cdd057`, 9 files, with the spinner); the README links each file directly (`0881169`). See 'Release' below. Then TKT-59 (spinner once a load or tool run lasts 1 s), the user's idea after that test: review-cycle converged in 4 rounds, hand test passed in a slowed scratch copy. The probe (TKT-13) and the app skeleton (TKT-17) are completed. Import (TKT-23) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed. The Editor (TKT-29) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed; the mouse wheel and middle button passed with a real mouse in TKT-53.
+**V2 planning (latest session, 2026-12-30, planning only):** the V2 Parking Lot was charted with the `wayfinder` skill (`~/.claude/skills/wayfinder/SKILL.md`; it is user-invoked, so read the file and follow it) as map **MAP-3 "Map: Meme Cutter V2"** (`trekker epic show MAP-3`). Destination: a signed-off V2 addition to `spec.md`, written in place, then a build epic; V2 ships as one release, v0.2.0. The sorting round (TKT-61) put every Parking Lot idea in V2, in the new **V3 Parking Lot** (spec section 20) or Out of scope (section 18); section 19 is empty. Four research tickets are answered (TKT-66, TKT-73, TKT-74, TKT-75; notes in `research/tkt-*.md`, findings that need a decision are also comments on the deciding tickets). Commits `8b9ed3b`, `eaaea75`. No app code changed.
+
+**v1 (finished):** the real-mouse hand test (TKT-53, with TKT-52's Logitech MX check merged in) passed, so every ticket on the board is closed and the build epic MAP-2 is completed. Session before: 2026-12-28. **v0.1.0 is published** (https://github.com/unyin/meme-cutter-for-telegram/releases/tag/v0.1.0, tag `v0.1.0` at `6cdd057`, 9 files, with the spinner); the README links each file directly (`0881169`). See 'Release' below. Then TKT-59 (spinner once a load or tool run lasts 1 s), the user's idea after that test: review-cycle converged in 4 rounds, hand test passed in a slowed scratch copy. The probe (TKT-13) and the app skeleton (TKT-17) are completed. Import (TKT-23) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed. The Editor (TKT-29) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed; the mouse wheel and middle button passed with a real mouse in TKT-53.
 
 The user's own look over the interface is done too: icons and lock symbols (TKT-54), zoom buttons and no Confirm button (TKT-55), one shared fade and no lag (TKT-56). All three went through `review-cycle` (3 rounds) and the user's hand test passed.
 
@@ -13,7 +15,7 @@ After that, from the user's own use: Remove background finds small subjects by a
 ## Start the next session here
 
 1. Run the `session-start` skill: it handles the board, checks these notes against git and Trekker, and briefs the user on the next ticket.
-2. Nothing is open: all milestones, TKT-53 and TKT-59 are completed, TKT-52 was merged into TKT-53 (wont_fix), MAP-2 is completed and v0.1.0 is published. Next work comes from the user, for instance from the spec's V2 Parking Lot (section 19); the newest entry there is drag and transform cancel (Escape / right button), parked in TKT-53. Since v0.1.0 only `release.yml` and `README.md` changed outside the notes, so no new release is due. The user asked whether the local prototype branch is still needed (answer: nothing uses it; keeping it recommended) and made no decision: don't delete it unasked. Start nothing without the user's yes.
+2. Work MAP-3 with the `wayfinder` skill's "Work through the map" mode: load the map, take the first frontier ticket (`trekker ready`, lowest id), claim it, resolve it as its `wayfinder:<type>` tag says, record the answer (comment, close, a line in the map's Decisions so far), then stop: one ticket per session (research tickets excepted). Next: **Mask edits in the Recipe (TKT-62)**, grilling; read `research/tkt-73-mask-editing-libraries.md` first. Also ready: Canvas pointer modes (TKT-63), Axis lock (TKT-65), Telegram chat background view (TKT-71), and the research ticket **Test the macOS 27 tap-to-isolate Vision request (TKT-76)**, which the user placed before Magic wand (TKT-69) and Subject picker (TKT-67) because it might make them moot; it downloads Apple's segmentation model, so ask before running it; `research/tkt-66-probe/iter.swift` is TKT-66's untried start on that request. The map changes no app code; building waits for a build epic after the V2 spec sign-off (TKT-72). v1: MAP-2 is completed, v0.1.0 is published, no new release is due. The user asked whether the local prototype branch is still needed (answer: nothing uses it; keeping it recommended) and made no decision: don't delete it unasked. Start nothing without the user's yes.
 3. iCloud: on 2026-12-30 an iCloud Drive sync of `~/Documents` touched the metadata of hundreds of repo files and made `bun tauri dev` rebuild over and over; the user fixed it on their side. If dev keeps restarting with no file edits, check `fileproviderd`/`bird` CPU and `find . -cmin -15` first; the installed app in `/Applications` is a fallback for hand tests.
 
 ## Release (TKT-47), as it stands
@@ -62,6 +64,7 @@ After that, from the user's own use: Remove background finds small subjects by a
   | TKT-47 | Release (completed; its MX check TKT-52 was merged into TKT-53, passed 2026-12-30) | none |
 
   Subtasks share the TKT number sequence, which is why the milestone numbers jump.
+- **V2 map**: epic `MAP-3` (in progress), tickets TKT-61 to TKT-76, tagged `wayfinder:<type>`. Its Notes hold the standing rules for V2 planning; its Not yet specified section holds the inspector layout, shortcuts, and Suggestion and rule-test behaviour for the V2 tools.
 - **Planning history**: epic `MAP-1` (completed), tickets TKT-1 to TKT-12. Every decision is already in the spec; read a ticket's comments only to learn *why* something was decided.
 - **Repo**: https://github.com/unyin/meme-cutter-for-telegram (public, MIT). The TKT-9 prototype is on the throwaway branch `prototype/tkt-9-editor`, local only (deleted from GitHub 2026-12-30 by the user; never delete the local branch): reference only, never merge, don't build on its code.
 
@@ -79,6 +82,10 @@ After that, from the user's own use: Remove background finds small subjects by a
 
 ## How the user likes decisions asked
 
+- A planning session only plans: don't start research, probes or prototypes beyond what the user asked for in it (2026-12-30).
+- For visual or behaviour questions, test on the user's own example when they give one; the generic test set may miss their case (2026-12-30: the white cartoon didn't show the leftover-background problem, their manga meme did).
+- Quick pictures for a question: the helper runs from the shell (`src-tauri/binaries/sticker-helper-aarch64-apple-darwin remove-background --in X --out Y [--keep-text]`), and `uv run` with an inline `# /// script` dependency block gives Pillow, NumPy and SciPy (the system Python has none).
+
 The global `decision-round` skill (in `~/.claude/skills/`, not in this repo) holds the format and the check against earlier decisions. Specific to this project:
 
 - For visual choices, show the results (e.g. on Telegram dark and light backgrounds) before asking. Serve local image pages with `python3 -m http.server`, because Brave won't load images from a file:// page in ~/Documents.
@@ -93,7 +100,7 @@ The global `decision-round` skill (in `~/.claude/skills/`, not in this repo) hol
 - Existing libraries first. Bespoke code only for the pieces in spec section 16; anything new gets named and justified (ticket comment) and goes in `LIBRARIES.md`.
 - GPL/AGPL allowed, but the repo licence would switch; currently everything is permissive and the repo is MIT.
 - The user pays nothing: no paid signing, notarisation or services.
-- Vocabulary in `GLOSSARY.md`; ideas for later go in the spec's V2 Parking Lot (section 19).
+- Vocabulary in `GLOSSARY.md`; ideas for later go in the spec's V3 Parking Lot (section 20). The V2 Parking Lot (section 19) stays empty: V2 ideas are MAP-3 tickets.
 - The user's global rules (`~/.claude/CLAUDE.md`): to-dos go first or last in a message, input requests come as checklists, and UI work must not flicker or jump.
 
 ## Trekker gotchas
@@ -107,6 +114,6 @@ The global `decision-round` skill (in `~/.claude/skills/`, not in this repo) hol
 
 - `.scratch/sticker-editor/spec.md` (the build spec), `GLOSSARY.md`, `LIBRARIES.md`, `docs/agents/issue-tracker.md`.
 - `.scratch/sticker-editor/research/`: cited notes behind the decisions; `tkt-8-probe/` is the Swift probe (TKT-13 added its `chain` command; outputs and viewer in `test-set/tkt13-output/`, gitignored); `tkt-11-facts.md` has the encoder benchmarks.
-- `.scratch/sticker-editor/test-set/`: 4 real memes plus 14 derived edge cases (images gitignored, local to this Mac). `README.md` maps each file to its case; `make_test_set.py` rebuilds `derived/`.
+- `.scratch/sticker-editor/test-set/`: 4 real memes plus 14 derived edge cases, plus the user's `manga-cart.png` (MAP-3: Remove background leaves a white gap between handle and basket; the test case for the magic wand and the brush) (images gitignored, local to this Mac). `README.md` maps each file to its case; `make_test_set.py` rebuilds `derived/`.
 - `.scratch/sticker-editor/bot-test/`: the files from the live @stickers test (TKT-7).
 - Prototype: `git switch prototype/tkt-9-editor`, then `cd .scratch/sticker-editor/prototype-editor && bun install && bun dev`, open http://localhost:5199/?variant=A.
