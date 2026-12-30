@@ -453,6 +453,7 @@ Recorded, not designed.
 - Batch editing.
 - Free-angle rotation.
 - Axis lock while dragging.
+- Cancel a drag with Escape or the right mouse button, putting things back where the drag started; transforms (such as the Canvas edge handles and the crop box) cancel with the same controls. Fold in two oddities seen in TKT-53: releasing the middle button ends a left drag, and the right-click menu pauses one, after which the image catches up with the pointer in one step. [TKT-53, user]
 - HEIC and AVIF import.
 - Pasting an image link (downloading an image from a copied URL).
 - A subject picker for Remove background when Vision finds several subjects (v1 keeps all).

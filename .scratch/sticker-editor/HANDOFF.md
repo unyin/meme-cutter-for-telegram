@@ -1,6 +1,6 @@
 # Handoff: Meme Cutter build
 
-Last session: 2026-12-28. **v0.1.0 is published** (https://github.com/unyin/meme-cutter-for-telegram/releases/tag/v0.1.0, tag `v0.1.0` at `6cdd057`, 9 files, with the spinner); the README links each file directly (`0881169`). See 'Release' below. Then TKT-59 (spinner once a load or tool run lasts 1 s), the user's idea after that test: review-cycle converged in 4 rounds, hand test passed in a slowed scratch copy. The probe (TKT-13) and the app skeleton (TKT-17) are completed. Import (TKT-23) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed. The Editor (TKT-29) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed, except the mouse wheel and middle button, which wait for the user's mouse (TKT-53, from the week of 2026-12-28).
+Last session: 2026-12-30: the real-mouse hand test (TKT-53, with TKT-52's Logitech MX check merged in) passed, so every ticket on the board is closed and the build epic MAP-2 is completed. Session before: 2026-12-28. **v0.1.0 is published** (https://github.com/unyin/meme-cutter-for-telegram/releases/tag/v0.1.0, tag `v0.1.0` at `6cdd057`, 9 files, with the spinner); the README links each file directly (`0881169`). See 'Release' below. Then TKT-59 (spinner once a load or tool run lasts 1 s), the user's idea after that test: review-cycle converged in 4 rounds, hand test passed in a slowed scratch copy. The probe (TKT-13) and the app skeleton (TKT-17) are completed. Import (TKT-23) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed. The Editor (TKT-29) is completed: `review-cycle` converged after 4 rounds and the user's hand test passed; the mouse wheel and middle button passed with a real mouse in TKT-53.
 
 The user's own look over the interface is done too: icons and lock symbols (TKT-54), zoom buttons and no Confirm button (TKT-55), one shared fade and no lag (TKT-56). All three went through `review-cycle` (3 rounds) and the user's hand test passed.
 
@@ -13,7 +13,8 @@ After that, from the user's own use: Remove background finds small subjects by a
 ## Start the next session here
 
 1. Run the `session-start` skill: it handles the board, checks these notes against git and Trekker, and briefs the user on the next ticket.
-2. All seven milestones are completed, and so is TKT-59 (spinners), and v0.1.0 is published. Nothing is in progress. Open: TKT-53 (wheel and middle-button check), still waiting for the user's mouse (CMT-233), and TKT-52 (Logitech MX smooth-scroll check), waiting for the MX, which arrives in the week of 2026-12-28. The user thinks TKT-52 can probably be merged into TKT-53 (one mouse sitting), but that is to be confirmed: ask before merging (CMT-234). Start nothing without the user's yes.
+2. Nothing is open: all milestones, TKT-53 and TKT-59 are completed, TKT-52 was merged into TKT-53 (wont_fix), MAP-2 is completed and v0.1.0 is published. Next work comes from the user, for instance from the spec's V2 Parking Lot (section 19); the newest entry there is drag and transform cancel (Escape / right button), parked in TKT-53. Start nothing without the user's yes.
+3. iCloud: on 2026-12-30 an iCloud Drive sync of `~/Documents` touched the metadata of hundreds of repo files and made `bun tauri dev` rebuild over and over; the user fixed it on their side. If dev keeps restarting with no file edits, check `fileproviderd`/`bird` CPU and `find . -cmin -15` first; the installed app in `/Applications` is a fallback for hand tests.
 
 ## Release (TKT-47), as it stands
 
@@ -58,7 +59,7 @@ After that, from the user's own use: Remove background finds small subjects by a
   | TKT-29 | Editor (completed) | TKT-23 |
   | TKT-36 | Save (completed) | TKT-29 |
   | TKT-41 | macOS tools (completed) | TKT-29, TKT-13 |
-  | TKT-47 | Release (completed; TKT-52, the MX check, stays open for the mouse) | none |
+  | TKT-47 | Release (completed; its MX check TKT-52 was merged into TKT-53, passed 2026-12-30) | none |
 
   Subtasks share the TKT number sequence, which is why the milestone numbers jump.
 - **Planning history**: epic `MAP-1` (completed), tickets TKT-1 to TKT-12. Every decision is already in the spec; read a ticket's comments only to learn *why* something was decided.
