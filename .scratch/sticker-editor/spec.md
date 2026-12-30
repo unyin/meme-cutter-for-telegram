@@ -182,6 +182,7 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 ### 6.5 Trim [TKT-1, TKT-9]
 
 - Removes fully transparent rows and columns at the edges only.
+- Edges that touch-ups made transparent count too (6.10): while Trim is on and there is no Crop, the Trim after the tools runs whenever Remove background cut something or there are touch-ups, and the 'Nothing to trim' check looks at the image after them. Enhance still decides on the size before them, as it does before Remove background. [TKT-62]
 - When there is nothing to trim, the UI says so (the button explains instead of doing nothing silently).
 - The button is labelled **Trim transparency**. Beside it stands nothing while it can be used, else 'Nothing to trim' or 'Off while cropped'. With Remove background on, there is nothing to trim once its result is known to fill the whole image and the Source Image has no transparent edges. [TKT-41, user]
 
@@ -203,7 +204,7 @@ Every change listed here is one undo step unless it says otherwise (section 8).
   - The value is a field of the Remove background step in the Recipe; the checkbox shows it, after Undo as well.
 - Notices: 'No subject found' (a normal result, e.g. screenshot memes); 'Preparing text recognition (first time only)', shown once a run takes 3 s, longer than any warm one (the first run took 30–53 s; an update of the helper at the same path stayed fast, 0.4 s [TKT-42]).
 - About 0.15 s per run once warm, also when it asks twice; up to about 0.3 s when it asks for parts.
-- **Edge**, 0–3 px, default 0 [TKT-12]: shrinks the cut-out edge by N px and softens it over the same width, to remove halos. Done in Rust on the alpha channel (imageproc erode and blur) right after Remove background, so changing it never re-runs the helper. A Recipe field of the Remove background step; each change is one undo step. Fixed size; disabled while Remove background is off, with the last pick still outlined: turning the tool on takes it. A new image starts at 0. [TKT-57, user]
+- **Edge**, 0–3 px, default 0 [TKT-12]: shrinks the cut-out edge by N px and softens it over the same width, to remove halos. Done in Rust on the alpha channel (imageproc erode and blur) right after Remove background and the wand clicks (6.10), so changing it never re-runs the helper; around a wand click's area it cleans the fringe the same way. Its own Recipe field, no longer part of the Remove background step [TKT-62]; each change is one undo step. Fixed size; available while Remove background is on **or at least one wand click exists** [TKT-62, user]; otherwise disabled, with the last pick still outlined: turning the tool on, or a first wand click, takes it. A new image starts at 0. [TKT-57, user]
 
 ### 6.8 Enhance (macOS 26+) [TKT-1, TKT-4, TKT-8]
 
@@ -233,6 +234,22 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 - macOS: start disabled; enabled by the helper's `caps` answer at startup.
 - Old macOS: disabled with the reason (e.g. 'Needs macOS 26 or later').
 - Windows and Linux: disabled with the tooltip 'Uses Apple's on-device tools, unavailable on this OS'.
+
+### 6.10 Touch-ups [TKT-62, user]
+
+A **Touch-up** is a hand-made change to which parts of the image are transparent: a paint brush stroke (erase or restore) or a magic wand click. How the brush and the wand look and behave is TKT-68 and TKT-69; how the Canvas switches between moving, painting and picking is TKT-63. This section is how touch-ups live in the Recipe.
+
+- **Any image.** Touch-ups work with Remove background on or off: on a cut-out, on a meme where Vision found no subject, on an image that is already transparent.
+- **Stored** in the Recipe as one list, in the order made. Every position is in Source Image pixels **before Orientation**, with fractions, and never changes after it is made; Orientation, Crop and Enhance are applied when the touch-ups are drawn. So no turn, flip, Crop or Enhance change ever rewrites them.
+- **Brush stroke**: its points, its size and softness (TKT-68), and erase or restore. Rust draws it at the resolution of its stage, so it stays crisp at any Enhance factor.
+- **Wand click: frozen.** At the click, the area is filled from what the Canvas shows at that moment (transparent pixels are walls; tolerance and colour distance are TKT-69), traced to an outline as precise as the pixels clicked on, and stored as that outline. It is never run again. Known limit: if Enhance goes higher after the click (e.g. clicked at 2×, then 16×), the outline is as coarse as the pixels it was clicked on, up to 16 px steps; Edge softens it. Clicking after Enhance avoids it, and the Suggestion usually turns Enhance on first.
+- **Stage order** (13.2): Remove background → wand clicks → Edge → brush strokes → Trim again. Edge cleans Vision's border and the wand's areas alike (6.7); brush strokes land exactly as drawn, untouched by Edge, and where a stroke and a wand click overlap the stroke wins, whichever came first.
+- **Erase** makes pixels transparent. **Restore** paints back the original pixels (Enhance's result, before Remove background) at full strength wherever a wand click, an erase stroke or Remove background removed them. It can't bring back transparency the Source Image itself has.
+- **They stay** through Crop (hidden outside it, back on Reset crop), turns and flips, Enhance on, off or a new factor, Keep text, Edge, Remove background off and on, Sticker / Pack Icon, and a frame change. A frame change keeps them on the same pixels of the Source Image (4.4: every edit is kept); in an animation that moves, they don't follow the content. Undo puts it back.
+- **Nothing asks first**: no change makes a touch-up invalid, and every change is undoable.
+- **Undo** (8): one step per stroke (on release), per wand click, and for Clear touch-ups.
+- **Clear touch-ups**: one button that removes them all; one undo step; disabled while there are none. Its place is part of the V2 inspector layout.
+- **Dropped** by Adjust while editing, Manual, Revert to Suggestion and a new image (all undoable but the new image). The Suggestion never adds touch-ups.
 
 ## 7. Notices (in the notice strip, but for the amber texts and the tooltip)
 
@@ -274,7 +291,7 @@ A run that follows another at once (Enhance failed, run again without it) is one
 
 - zustand holds the Recipe; zundo keeps its history. Cmd+Z / Shift+Cmd+Z, plus the toolbar buttons.
 - One history per image, capped at 100 steps, cleared when a new image opens.
-- One step per committed change: drag end, Enter commit, tool apply, turn/flip, Canvas change, frame change, Manual, Adjust while editing, Revert to Suggestion.
+- One step per committed change: drag end, Enter commit, tool apply, turn/flip, Canvas change, frame change, Manual, Adjust while editing, Revert to Suggestion, a brush stroke (on release), a wand click, Clear touch-ups [TKT-62].
 - **Arrow nudges merge** with zundo `pause()`/`resume()`: the first nudge records a normal step, then history pauses; it resumes after 0.5 s without a nudge. Any other action (undo included) resumes first, so only nudges ever merge. (A debounced `handleSet` was rejected: it swallows other changes made within 0.5 s and stores the wrong past state, zundo issue #132.)
 - Not undo steps: the Keep text checkbox while Remove background is off, view zoom and pan.
 
@@ -345,9 +362,10 @@ A run that follows another at once (Enhance failed, run again without it) is one
 
 ### 13.2 Pipeline (stage order)
 
-decode → EXIF → sRGB → pick frame → Orientation → Crop, or else Trim → Enhance → Remove background (+ Edge) → Trim again → resize to drawn size → place on Canvas → encode
+decode → EXIF → sRGB → pick frame → Orientation → Crop, or else Trim → Enhance → Remove background → wand clicks → Edge → brush strokes → Trim again → resize to drawn size → place on Canvas → encode
 
 - Each stage's result is cached; a Recipe change re-runs only the stages after the first one it touches.
+- Touch-ups (6.10) sit around Edge so that Edge cleans Vision's border and the wand's areas but never a brush stroke. [TKT-62, user]
 - The order stays because an Enhance re-run after a Crop change measured 0.1–0.3 s (the threshold for revisiting was 2 s). [TKT-8]
 
 ### 13.3 Preview equals export
@@ -422,6 +440,9 @@ Standing rule: existing libraries first. Each piece below exists because no main
 | macOS scroll-phase monitor and forwarding | ~60 | No crate or JS library tells a wheel mouse from a trackpad; WebKit hides the phase. objc2-app-kit gives the bindings | TKT-12 |
 | Enhance factors: suggested factor, enable rules, sticky pick, auto-off on Crop, Enhance + Fit | ~35 | App-specific | TKT-12 |
 | Edge (erode + soften alpha) | ~20 | imageproc does the erode and blur; this wires it into the pipeline | TKT-12 |
+| Touch-up positions between the Canvas and the Source Image before Orientation (inverse Placement, Enhance, Crop, Orientation, and back) | ~40 | App-specific geometry, next to the Crop/Placement remap | TKT-62 |
+| Touch-up stages: replay in order around Edge, cache keys, erase and restore combined with the alpha | ~60 | App-specific pipeline; imageproc and the drawing library do the pixels | TKT-62 |
+| Wand outline: trace the area, store it in Source Image pixels, fill it back at any resolution | ~30 | imageproc traces contours; filling an antialiased outline is a library call (TKT-73: tiny-skia), chosen when building | TKT-62 |
 | Settings in the View menu | ~20 | tauri-plugin-store stores them; this is the menu wiring | TKT-12 |
 | Writing the file: original image and existing files protected, name checked | ~35 | same-file (library) tells whether two paths are one file, tempfile (library) replaces a file by writing beside it and renaming; this is the order of the checks | TKT-36 |
 | Holding the dialog's two encoded files, so that what is shown is what is written | ~40 | App-specific | TKT-36 |

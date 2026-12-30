@@ -26,6 +26,8 @@
 
 **Remove background**: Cutting the subject out with Apple's on-device subject lifting, so everything else becomes transparent. With **Keep text** on (the default), lines of caption text are kept too, each with its own background as a box. The Keep text value belongs to the Remove background step; changing the checkbox while it is on cuts out again. _Avoid_: background erase, matting.
 
+**Touch-up**: A hand-made change to which parts of the image are transparent: a paint brush stroke that erases or restores, or a magic wand click that clears an area of similar colour. _Avoid_: mask edit.
+
 **Suggestion**: The result the app proposes automatically for a Source Image, shown before anything is saved.
 
 **Adjust**: Starting from the Suggestion and changing it by hand. Used while editing, it starts again from the Suggestion.
