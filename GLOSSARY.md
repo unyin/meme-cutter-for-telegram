@@ -28,6 +28,8 @@
 
 **Touch-up**: A hand-made change to which parts of the image are transparent: a paint brush stroke that erases or restores, or a magic wand click that clears an area of similar colour. _Avoid_: mask edit.
 
+**Pointer tool**: What a left click or drag on the Canvas does, picked from the group in the toolbar: Move (the default), Brush or Wand. One is on at a time. Not the same as the inspector's Tools section (Remove background, Crop, Trim and the rest). _Avoid_: mode, pointer mode, tool on its own.
+
 **Suggestion**: The result the app proposes automatically for a Source Image, shown before anything is saved.
 
 **Adjust**: Starting from the Suggestion and changing it by hand. Used while editing, it starts again from the Suggestion.

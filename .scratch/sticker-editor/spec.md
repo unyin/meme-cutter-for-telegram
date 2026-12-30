@@ -103,12 +103,14 @@ Layout A (Apple Photos / Preview style) in Telegram-style dark colours with a bl
 
 ### 5.1 Top toolbar [TKT-9, TKT-10]
 
-File name · **Sticker / Pack Icon** switch · fixed-size **Undo / Redo** buttons · **Zoom out / Actual size / Zoom in** buttons, as in Apple's Preview (Actual size is 100%; Fit is Cmd+0) [TKT-55, user] · fixed-width **view zoom %** readout · **Save…**
+File name · **Sticker / Pack Icon** switch · fixed-size **Undo / Redo** buttons · **Zoom out / Actual size / Zoom in** buttons, as in Apple's Preview (Actual size is 100%; Fit is Cmd+0) [TKT-55, user] · fixed-width **view zoom %** readout · **Save…** · the **pointer tools** Move / Brush / Wand, one button each (6.11) [TKT-63, user]. Where the group sits and its icons are part of the V2 toolbar layout, shown as pictures before it is decided.
+
+**Settings strip** [TKT-63, user]: a strip of fixed height (about 36 px) under the toolbar, always present, whose contents follow the pointer tool (6.11). Only its contents change, so the Canvas area never moves.
 
 ### 5.2 Canvas area
 
 - Fills the middle and never moves when the inspector or tools open or close.
-- **View zoom and pan** (required, not prototyped) [TKT-9 CMT-21, TKT-12]: a mouse scroll wheel or a trackpad pinch/spread zooms; middle-mouse drag or a trackpad two-finger scroll pans. Above 100% view zoom the preview shows hard pixels; below 100% it smooths. [TKT-11]
+- **View zoom and pan** (required, not prototyped) [TKT-9 CMT-21, TKT-12]: a mouse scroll wheel or a trackpad pinch/spread zooms; middle-mouse drag or a trackpad two-finger scroll pans. Holding Space and dragging with the left button pans too, whatever pointer tool is on and also while the crop box is open; while Space is held, a left press pans and does nothing else. Space does nothing while a number box or a button has focus. [TKT-63, user] Above 100% view zoom the preview shows hard pixels; below 100% it smooths. [TKT-11]
   - Range 25%–800%. A new image opens at Fit. Cmd+0 = Fit, Cmd+1 = 100%, Cmd+= / Cmd+− step. Zoom centres on the pointer.
   - View menu › **Scroll zoom**: **Automatic** (default) or **Manual**. Saved between launches (section 10).
   - **Automatic, macOS**: a wheel event can't say which device sent it, and WebKit doesn't give the page the native gesture phase. So Rust reads it: a local `NSEvent` monitor (objc2-app-kit) looks at each scroll's `phase` / `momentumPhase`. A phase means a trackpad or Magic Mouse, so it **pans**; no phase means a wheel mouse, so it **zooms**. This includes smooth-scrolling mice such as a Logitech MX with Logi Options+, whose precise deltas fool other checks. Rust forwards every Canvas scroll to the webview already labelled, and the webview ignores its own wheel events over the Canvas, so the first scroll of a gesture is never handled the wrong way. Precise wheel deltas are scaled down to line-like steps so zoom speed stays even.
@@ -237,7 +239,7 @@ Every change listed here is one undo step unless it says otherwise (section 8).
 
 ### 6.10 Touch-ups [TKT-62, user]
 
-A **Touch-up** is a hand-made change to which parts of the image are transparent: a paint brush stroke (erase or restore) or a magic wand click. How the brush and the wand look and behave is TKT-68 and TKT-69; how the Canvas switches between moving, painting and picking is TKT-63. This section is how touch-ups live in the Recipe.
+A **Touch-up** is a hand-made change to which parts of the image are transparent: a paint brush stroke (erase or restore) or a magic wand click. How the brush and the wand look and behave is TKT-68 and TKT-69; how the Canvas switches between moving, painting and picking is 6.11. This section is how touch-ups live in the Recipe.
 
 - **Any image.** Touch-ups work with Remove background on or off: on a cut-out, on a meme where Vision found no subject, on an image that is already transparent.
 - **Stored** in the Recipe as one list, in the order made. Every position is in Source Image pixels **before Orientation**, with fractions, and never changes after it is made; Orientation, Crop and Enhance are applied when the touch-ups are drawn. So no turn, flip, Crop or Enhance change ever rewrites them.
@@ -251,13 +253,33 @@ A **Touch-up** is a hand-made change to which parts of the image are transparent
 - **Clear touch-ups**: one button that removes them all; one undo step; disabled while there are none. Its place is part of the V2 inspector layout.
 - **Dropped** by Adjust while editing, Manual, Revert to Suggestion and a new image (all undoable but the new image). The Suggestion never adds touch-ups.
 
+### 6.11 Pointer tools [TKT-63, user]
+
+A **pointer tool** decides what a left click or drag on the Canvas does: **Move** (the default; drags the image as in v1), **Brush** (a drag paints a stroke, TKT-68) or **Wand** (a click clears an area, TKT-69). They are what Photoshop calls tools; the spec says "pointer tool" so they are never confused with the inspector's Tools section (Remove background, Crop…, Trim and the rest).
+
+- **Switching**: the group of three buttons in the top toolbar (5.1), the one that is on lit up. Clicking a button turns its pointer tool on; clicking it again changes nothing. The group is greyed while the Suggestion shows and while the crop box is open (the Crop tool is finished with its own buttons first). Crop…, Rotate and Flip stay in the inspector's Tools section.
+- **Stays on** after every stroke or click, until:
+  - Esc, when no stroke is being drawn (during a stroke, Esc cancels only that stroke, TKT-64);
+  - another pointer tool's button;
+  - Crop…: when the box closes, by Apply or Cancel, Move is on;
+  - anything that hides the inspector: Revert to Suggestion, a new image.
+- Sticker / Pack Icon, a frame change and the Save dialog leave it on. The pointer tool is not part of the Recipe and not an undo step; Undo and Redo leave it as it is.
+- **Which one is on** shows three ways: the lit button; a cursor of its own over the Canvas area (Brush: its outline at brush size, TKT-68; Wand: TKT-69; Move: as in v1); and at the end of the notice strip, 'Brush · Esc for Move' or 'Wand · Esc for Move' (section 7). Move adds no line.
+- **Settings strip** (5.1): Brush and Wand show their settings there (TKT-68, TKT-69). Move shows a quiet grey hint of its keys, such as 'Shift: snap to edges · Option: snap to centres · Space: pan'; the wording follows Axis lock (TKT-65), which may move the snap keys. Greyed while the Suggestion shows.
+- **In Brush and Wand**:
+  - A left drag paints, a click picks; neither ever moves the image. Arrow keys still nudge.
+  - **Holding Cmd** turns the pointer into Move for as long as it is held, as in Photoshop: the cursor becomes Move's, and a Cmd+drag that starts on the image moves it, with Move's snap keys.
+  - The Canvas edge handles are hidden, as while the crop box is open, and come back with Move. The Canvas size can still be typed in the inspector.
+  - View zoom and pan work as in Move (5.2), Space+drag included.
+
 ## 7. Notices (in the notice strip, but for the amber texts and the tooltip)
 
-Several at once share the line, joined with ' · ', in this order: the notice, what failed in the last tool run, work still going on ('Building Suggestion', preparing text recognition, the model download). The line is red when any part is an error. × takes the notes away. What failed goes with the next change, Undo, Redo, tool run or image. 'No subject found' stands in the Tools section instead, where the user is looking: an uncut image looks as if the tool were off. It shows exactly while Remove background is on over an uncut image and no crop box is open; after a refused turn-on it goes as a failure does. [TKT-41, user]
+Several at once share the line, joined with ' · ', in this order: the notice, what failed in the last tool run, work still going on ('Building Suggestion', preparing text recognition, the model download), and last the pointer tool's line (6.11) [TKT-63]. The line is red when any part is an error. × takes the notes away. What failed goes with the next change, Undo, Redo, tool run or image. 'No subject found' stands in the Tools section instead, where the user is looking: an uncut image looks as if the tool were off. It shows exactly while Remove background is on over an uncut image and no crop box is open; after a refused turn-on it goes as a failure does. [TKT-41, user]
 
 | Text | Kind | Source |
 |---|---|---|
 | 'Opened 1 of N' | note | several files dropped |
+| 'Brush · Esc for Move' / 'Wand · Esc for Move' | hint: no ×, goes when Move is on | Brush or Wand on (6.11) [TKT-63] |
 | '<name> is really a <FORMAT> file. Opened anyway.' | note | wrong extension |
 | 'Converted from CMYK to RGB. Colours may differ slightly.' | note | CMYK import |
 | 'Clipboard holds text, not an image' | note | paste |
@@ -293,7 +315,7 @@ A run that follows another at once (Enhance failed, run again without it) is one
 - One history per image, capped at 100 steps, cleared when a new image opens.
 - One step per committed change: drag end, Enter commit, tool apply, turn/flip, Canvas change, frame change, Manual, Adjust while editing, Revert to Suggestion, a brush stroke (on release), a wand click, Clear touch-ups [TKT-62].
 - **Arrow nudges merge** with zundo `pause()`/`resume()`: the first nudge records a normal step, then history pauses; it resumes after 0.5 s without a nudge. Any other action (undo included) resumes first, so only nudges ever merge. (A debounced `handleSet` was rejected: it swallows other changes made within 0.5 s and stores the wrong past state, zundo issue #132.)
-- Not undo steps: the Keep text checkbox while Remove background is off, view zoom and pan.
+- Not undo steps: the Keep text checkbox while Remove background is off, view zoom and pan, picking a pointer tool [TKT-63].
 
 ## 9. Save [TKT-1, TKT-9, TKT-10, TKT-11]
 
@@ -334,11 +356,13 @@ A run that follows another at once (Enhance failed, run again without it) is one
 | Cmd+Z / Shift+Cmd+Z | Undo / Redo |
 | Cmd+L / Cmd+R | Rotate left / right |
 | Arrow / Shift+Arrow | Nudge 1 px / 10 px (merged in undo, section 8) |
-| Enter / Esc | Apply / Cancel Crop; Enter commits a number box |
+| Enter / Esc | Apply / Cancel Crop; Enter commits a number box; Esc also ends Brush or Wand (Move is on) [TKT-63] |
+| Space+drag | Pan the view, in every pointer tool [TKT-63] |
+| Cmd held | Move, while Brush or Wand is on [TKT-63] |
 | Cmd+0 / Cmd+1 / Cmd+= / Cmd+− | View zoom: Fit / 100% / in / out |
 
 - Every shortcut also appears in the app's menus.
-- No single-letter tool keys.
+- v1 has no single-letter tool keys: in TKT-12 the user chose the Cmd shortcuts above over single-letter keys. This is a v1 fact, not a rule; V2 shortcuts are open (MAP-3). [TKT-63, user]
 - Accessibility: keyboard focus and ARIA roles from shadcn/ui (Radix), plus a text label (`aria-label` and tooltip) on every icon-only button (rotate, flip, undo, redo, zoom).
 
 ## 12. Platforms and distribution [TKT-5]
@@ -433,6 +457,7 @@ Standing rule: existing libraries first. Each piece below exists because no main
 | Crop/Placement remap on turn/flip | ~40 | App-specific geometry | TKT-10 |
 | Wrong-extension check | ~10 | Compare sniffed format to extension | TKT-10 |
 | Fixed-height notice strip | ~30 | UI glue | TKT-10 |
+| Pointer tools: which is on, cursors, Cmd for Move, Space+drag pan, hidden edge handles, settings strip contents | ~70 (estimate) | Konva gives the pointer events and cursors; which press does what is app-specific | TKT-63 |
 | Frame switching that keeps edits | ~25 | App-specific | TKT-10 |
 | Swift helper (Vision, VideoToolbox, Core Image glue, incl. transparency divide, text boxes, blank check, download, asking again with a margin and for parts) | ~355 | Existing wrappers (bgbgone, apple-vision) lack Enhance or need macOS 26 | TKT-4, TKT-8 |
 | Drawn symbols in `icons.ts` (Fit, Fill, side width/height, actual size), on Lucide's `createLucideIcon` | ~35 | Lucide has none of them, and the user preferred the drawn lock-button symbol to Tabler's | TKT-54, TKT-55 |
