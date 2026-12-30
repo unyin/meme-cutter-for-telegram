@@ -16,6 +16,7 @@ uv run make_test_set.py .
 | `photo_2025-01-27_22-57-38.jpg` | Low-resolution photo meme, dark and noisy (1039×1280) |
 | `photo_2025-06-11_18-34-50 (2).jpg` | JPG with a large black border around the content: Trim (1080×1080) |
 | `photo_2026-06-04_16-53-41.jpg` | Busy background with text over it: background removal (1024×1280) |
+| `manga-cart.png` | Black-and-white manga, girl with a shopping cart and a speech bubble: Remove background leaves the white gap between handle and basket, and drops the bubble outline (512×512, added for MAP-3) |
 
 ## Derived
 

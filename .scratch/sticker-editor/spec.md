@@ -445,20 +445,26 @@ Standing rule: existing libraries first. Each piece below exists because no main
 - Uploading to Telegram from the app. The user uploads through @stickers by hand.
 - Remove background and Enhance on Windows and Linux. The buttons show, disabled, and the helper contract is documented for anyone who wants to add them.
 - Paid signing, notarisation or any paid service.
+- Pasting an image link (downloading an image from a copied URL): a malicious link pasted into the app is a risk the user doesn't want. [TKT-61, user]
+- Saving a Pack Icon from the same edit: the Sticker / Pack Icon switch already does this, and a pack has one icon. [TKT-61]
+- A drop shadow; Glow replaces it. [TKT-61, user]
+- Enlarging part of the image (e.g. a small caption): done in Preview before the meme reaches the app. [TKT-61, user]
 
 ## 19. V2 Parking Lot
 
-Recorded, not designed.
+Empty. Planning for V2 (map MAP-3, sorting in TKT-61) placed every idea: V2 work is the map's tickets, which write their decisions into this spec in place; later ideas are in section 20; dropped ones in section 18.
+
+## 20. V3 Parking Lot
+
+Recorded, not designed. [TKT-61, user]
 
 - Batch editing.
 - Free-angle rotation.
-- Axis lock while dragging.
-- Cancel a drag with Escape or the right mouse button, putting things back where the drag started; transforms (such as the Canvas edge handles and the crop box) cancel with the same controls. Fold in two oddities seen in TKT-53: releasing the middle button ends a left drag, and the right-click menu pauses one, after which the image catches up with the pointer in one step. [TKT-53, user]
 - HEIC and AVIF import.
-- Pasting an image link (downloading an image from a copied URL).
-- A subject picker for Remove background when Vision finds several subjects (v1 keeps all).
 - Apple Intelligence emoji suggestions for each Sticker.
 - A unified sticker manager that this tool becomes part of.
 - Flatpak packaging.
-- A paint brush to restore or erase parts of a Remove background cut-out (v1 has Edge only).
 - Update notice or auto-update (tauri-plugin-updater with a free update-signing key).
+- Opening images from Finder: Open With, dropping on the Dock icon.
+- Text or a caption added to the sticker.
+- An automatic clean-up button for leftover background (removes edge pixels that match the background colour), as an extra to the magic wand.
