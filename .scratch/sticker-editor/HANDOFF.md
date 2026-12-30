@@ -63,7 +63,7 @@ After that, from the user's own use: Remove background finds small subjects by a
 
   Subtasks share the TKT number sequence, which is why the milestone numbers jump.
 - **Planning history**: epic `MAP-1` (completed), tickets TKT-1 to TKT-12. Every decision is already in the spec; read a ticket's comments only to learn *why* something was decided.
-- **Repo**: https://github.com/unyin/meme-cutter-for-telegram (public, MIT). The TKT-9 prototype is on the throwaway branch `prototype/tkt-9-editor`: reference only, never merge, don't build on its code.
+- **Repo**: https://github.com/unyin/meme-cutter-for-telegram (public, MIT). The TKT-9 prototype is on the throwaway branch `prototype/tkt-9-editor`, local only (deleted from GitHub 2026-12-30 by the user; never delete the local branch): reference only, never merge, don't build on its code.
 
 ## How to work a milestone
 
